@@ -322,6 +322,8 @@ impl FilesWindow {
                             let target_ctx = target.clone();
                             let vol_drop_check = vol.mount_point.clone();
                             let vol_drop_exec = vol.mount_point.clone();
+                            let vol_eject = (vol.mount_point != std::path::Path::new("/"))
+                                .then(|| vol.mount_point.clone());
                             let vol_accent = theme.accent;
 
                             div()
@@ -420,10 +422,44 @@ impl FilesWindow {
                                         .child(
                                             div()
                                                 .flex_shrink_0()
-                                                .whitespace_nowrap()
-                                                .text_xs()
-                                                .text_color(theme.text_muted)
-                                                .child(free_label),
+                                                .flex()
+                                                .items_center()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .whitespace_nowrap()
+                                                        .text_xs()
+                                                        .text_color(theme.text_muted)
+                                                        .child(free_label),
+                                                )
+                                                .when_some(vol_eject, |d, eject_path| {
+                                                    d.child(
+                                                        div()
+                                                            .id(("sb-vol-eject", i))
+                                                            .cursor_pointer()
+                                                            .p(px(2.0))
+                                                            .rounded_sm()
+                                                            .hover(|s| s.bg(theme.hover_bg))
+                                                            .on_mouse_down(
+                                                                MouseButton::Left,
+                                                                |_, _, cx| cx.stop_propagation(),
+                                                            )
+                                                            .on_click(cx.listener(
+                                                                move |this, _, _, cx| {
+                                                                    this.eject_volume(
+                                                                        eject_path.clone(),
+                                                                        cx,
+                                                                    );
+                                                                },
+                                                            ))
+                                                            .child(
+                                                                svg()
+                                                                    .path("icons/eject.svg")
+                                                                    .size(px(15.0))
+                                                                    .text_color(theme.text_muted),
+                                                            ),
+                                                    )
+                                                }),
                                         ),
                                 )
                                 .child(

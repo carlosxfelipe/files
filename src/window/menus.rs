@@ -922,6 +922,53 @@ impl FilesWindow {
                     false,
                     move |this, _, cx| this.toggle_star_for_paths(&sel_paths_star, cx),
                 ));
+                if selected.len() == 1 && selected[0].is_dir {
+                    let dir_bm = selected[0].path.clone();
+                    let is_bookmarked = cx
+                        .global::<AppState>()
+                        .user_data
+                        .bookmarks
+                        .iter()
+                        .any(|b| b.path == dir_bm);
+                    items.push(if is_bookmarked {
+                        MenuSpecItem::action(
+                            "ctx-unbookmark",
+                            tr("Remove from Bookmarks"),
+                            "",
+                            "",
+                            false,
+                            false,
+                            None,
+                            true,
+                            false,
+                            move |_, _, cx| {
+                                cx.global_mut::<AppState>()
+                                    .user_data
+                                    .remove_bookmark(&dir_bm);
+                                notify_all_windows_user_data(cx);
+                            },
+                        )
+                    } else {
+                        MenuSpecItem::action(
+                            "ctx-bookmark",
+                            tr("Add to Bookmarks"),
+                            "",
+                            "",
+                            false,
+                            false,
+                            None,
+                            true,
+                            false,
+                            move |this, _, cx| {
+                                cx.global_mut::<AppState>()
+                                    .user_data
+                                    .add_bookmark(dir_bm.clone());
+                                notify_all_windows_user_data(cx);
+                                this.show_toast(tr("Bookmark added"), false, cx);
+                            },
+                        )
+                    });
+                }
                 if !any_protected {
                     items.push(MenuSpecItem::Divider);
                     items.push(MenuSpecItem::action(
@@ -1241,34 +1288,7 @@ impl FilesWindow {
                 true,
                 false,
                 move |this, _, cx| {
-                    let res = std::process::Command::new("diskutil")
-                        .arg("eject")
-                        .arg(&vol_path)
-                        .output();
-
-                    match res {
-                        Ok(out) if out.status.success() => {
-                            this.show_toast(tr("Device ejected"), false, cx);
-                            if matches!(&this.active().place, PlaceKind::Directory(cur) if cur.starts_with(&vol_path)) {
-                                this.navigate_to(PlaceKind::Directory(home_dir()), cx);
-                            } else {
-                                this.reload_active_tab(cx);
-                            }
-                        }
-                        Ok(out) => {
-                            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                            this.show_toast(
-                                if err.is_empty() {
-                                    tr("Unable to eject").to_string()
-                                } else {
-                                    err
-                                },
-                                true,
-                                cx,
-                            );
-                        }
-                        Err(e) => this.show_toast(e.to_string(), true, cx),
-                    }
+                    this.eject_volume(vol_path.clone(), cx);
                 },
             ));
         }
@@ -1312,5 +1332,37 @@ impl FilesWindow {
         }
 
         items
+    }
+
+    pub(super) fn eject_volume(&mut self, vol_path: PathBuf, cx: &mut Context<Self>) {
+        let res = std::process::Command::new("diskutil")
+            .arg("eject")
+            .arg(&vol_path)
+            .output();
+
+        match res {
+            Ok(out) if out.status.success() => {
+                self.volumes = crate::fs_model::list_volumes();
+                self.show_toast(tr("Device ejected"), false, cx);
+                if matches!(&self.active().place, PlaceKind::Directory(cur) if cur.starts_with(&vol_path)) {
+                    self.navigate_to(PlaceKind::Directory(home_dir()), cx);
+                } else {
+                    self.reload_active_tab(cx);
+                }
+            }
+            Ok(out) => {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                self.show_toast(
+                    if err.is_empty() {
+                        tr("Unable to eject").to_string()
+                    } else {
+                        err
+                    },
+                    true,
+                    cx,
+                );
+            }
+            Err(e) => self.show_toast(e.to_string(), true, cx),
+        }
     }
 }

@@ -7,6 +7,10 @@ pub struct FilesAssets;
 
 const ICONS: &[(&str, &[u8])] = &[
     (
+        "icons/eject.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3.2L12.6 9H3.4L8 3.2zM3.2 11h9.6a.6.6 0 0 1 0 1.2H3.2a.6.6 0 0 1 0-1.2z"/></svg>"#,
+    ),
+    (
         "icons/spinner.svg",
         br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity="0.22" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#,
     ),
@@ -229,6 +233,10 @@ const ICONS: &[(&str, &[u8])] = &[
     (
         "icons/view-list.svg",
         br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M2 3h2v2H2V3zm4 .25h8v1.5H6v-1.5zM2 7h2v2H2V7zm4 .25h8v1.5H6v-1.5zM2 11h2v2H2v-2zm4 .25h8v1.5H6v-1.5z"/></svg>"#,
+    ),
+    (
+        "icons/chevron-up.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M3.5 10.5L8 6l4.5 4.5-1.06 1.06L8 8.12l-3.44 3.44L3.5 10.5z"/></svg>"#,
     ),
     (
         "icons/chevron-down.svg",

@@ -78,7 +78,7 @@ impl FilesWindow {
                             .path(if settings.sort_descending {
                                 "icons/chevron-down.svg"
                             } else {
-                                "icons/up.svg"
+                                "icons/chevron-up.svg"
                             })
                             .size(px(11.0))
                             .text_color(theme.accent),
