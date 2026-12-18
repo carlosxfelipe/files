@@ -15,6 +15,20 @@ Built natively for **macOS** (Metal).
 - **Multi-Tab Workspace & Async Indexing**: Tabbed browsing, breadcrumb/editable pathbar, async recursive search, virtual **Recent** & **Starred** views (folders with any Finder tag automatically appear and are marked as starred), and non-blocking recursive size calculation in **Properties**.
 - **Upstream GNOME Translations (`po/*.po`)**: Compile-time localization extracted directly from GNOME Nautilus `.po` catalogs.
 
+## Resource Usage Benchmark (macOS)
+
+Live comparison sampled on macOS (`top` / `ps`) between **Files** (`target/release/files`) and **Finder** (`Finder.app`) while idle:
+
+| Metric | **Files** (`target/release/files`) | **Finder** (`Finder.app`) |
+| :--- | :--- | :--- |
+| **Memory Footprint (`top` MEM)** | **60 MB** | 211 MB (~3.5× higher) |
+| **RSS (`ps`)** | **83.9 MB** (85,904 KB / 1.0%) | 118.6 MB (121,424 KB / 1.4%) |
+| **CPU (idle)** | **0.0%** | 0.0% – 1.1% |
+| **Threads** | **7** | 8 |
+| **Mach Ports** | **264** | 903 (~3.4× more) |
+
+> Note: Finder also stays resident to manage Desktop, iCloud Drive, and system-wide integrations, whereas **Files** runs with ~**60 MB** real memory footprint in release mode even with GPU/Metal rendering (GPUI) active.
+
 ## Building and Running
 
 ```bash
