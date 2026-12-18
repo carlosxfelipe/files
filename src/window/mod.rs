@@ -171,6 +171,7 @@ pub struct FilesWindow {
     pub sidebar_visible: bool,
     pub sidebar_width: f32,
     pub sidebar_resizing: Option<SidebarResizeState>,
+    pub col_resizing: Option<ColumnResizeState>,
     pub volumes: Vec<VolumeInfo>,
     pub location_editing: bool,
     pub location_input: Entity<TextInput>,
@@ -190,6 +191,14 @@ pub struct FilesWindow {
     pub video_thumbs: HashMap<VideoThumbKey, Option<PathBuf>>,
     pub video_thumbs_pending: HashSet<VideoThumbKey>,
     pub quicklook_tx: async_channel::Sender<isize>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ColumnResizeState {
+    /// `None` resizes the fixed leading `Name` column; `Some(col)` resizes that column.
+    pub column: Option<crate::config::ListColumn>,
+    pub start_x: Pixels,
+    pub start_width: f32,
 }
 
 impl FilesWindow {
@@ -362,6 +371,7 @@ impl FilesWindow {
             sidebar_visible,
             sidebar_width,
             sidebar_resizing: None,
+            col_resizing: None,
             volumes: list_volumes(),
             location_editing: always_entry,
             location_input,
@@ -1192,6 +1202,80 @@ impl FilesWindow {
         }
     }
 
+    pub fn update_column_resize(&mut self, pos_x: Pixels, cx: &mut Context<Self>) {
+        let Some(drag) = self.col_resizing else {
+            return;
+        };
+        let delta: f32 = (pos_x - drag.start_x) / px(1.0);
+        let s = &mut cx.global_mut::<AppState>().settings;
+        match drag.column {
+            None => {
+                let next = (drag.start_width + delta).clamp(140.0, 700.0);
+                s.name_column_width = Some(next);
+                cx.notify();
+            }
+            Some(col) => {
+                let next = (drag.start_width + delta).clamp(56.0, 500.0);
+                let dir = match &self.active().place {
+                    PlaceKind::Directory(p) => Some(p.clone()),
+                    _ => None,
+                };
+                let cols = if let Some(d) = dir
+                    && let Some(custom) = s.folder_list_columns.get_mut(&d)
+                {
+                    custom
+                } else {
+                    &mut s.list_columns
+                };
+                if let Some(cfg) = cols.iter_mut().find(|c| c.column == col) {
+                    cfg.width = Some(next);
+                    cx.notify();
+                }
+            }
+        }
+    }
+
+    pub fn finish_column_resize(&mut self, cx: &mut Context<Self>) {
+        if self.col_resizing.take().is_some() {
+            notify_all_windows_settings(cx);
+            cx.notify();
+        }
+    }
+
+    pub fn reset_column_width(
+        &mut self,
+        column: Option<crate::config::ListColumn>,
+        cx: &mut Context<Self>,
+    ) {
+        self.col_resizing = None;
+        let dir = match &self.active().place {
+            PlaceKind::Directory(p) => Some(p.clone()),
+            _ => None,
+        };
+        let s = &mut cx.global_mut::<AppState>().settings;
+        match column {
+            None => {
+                s.name_column_width = None;
+                notify_all_windows_settings(cx);
+                cx.notify();
+            }
+            Some(col) => {
+                let cols = if let Some(d) = dir
+                    && let Some(custom) = s.folder_list_columns.get_mut(&d)
+                {
+                    custom
+                } else {
+                    &mut s.list_columns
+                };
+                if let Some(cfg) = cols.iter_mut().find(|c| c.column == col) {
+                    cfg.width = None;
+                    notify_all_windows_settings(cx);
+                    cx.notify();
+                }
+            }
+        }
+    }
+
     pub fn reset_sidebar_width(&mut self, cx: &mut Context<Self>) {
         self.sidebar_resizing = None;
         self.sidebar_width = DEFAULT_SIDEBAR_WIDTH;
@@ -1968,22 +2052,26 @@ impl Render for FilesWindow {
             .text_color(theme.text)
             .flex()
             .flex_row()
-            .when(self.sidebar_resizing.is_some(), |d| {
+            .when(self.sidebar_resizing.is_some() || self.col_resizing.is_some(), |d| {
                 d.cursor(CursorStyle::ResizeLeftRight)
             })
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 if this.sidebar_resizing.is_some() {
                     this.update_sidebar_resize(event.position.x, window, cx);
+                } else if this.col_resizing.is_some() {
+                    this.update_column_resize(event.position.x, cx);
                 } else if this.rubber_band.is_some() {
                     this.update_rubber_band(event.position, cx);
                 }
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 this.finish_sidebar_resize(cx);
+                this.finish_column_resize(cx);
                 this.finish_rubber_band(cx);
             }))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 this.finish_sidebar_resize(cx);
+                this.finish_column_resize(cx);
                 this.finish_rubber_band(cx);
             }));
 

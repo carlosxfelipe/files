@@ -1,4 +1,4 @@
-use gpui::{Context, MouseButton, SharedString, div, img, prelude::*, px, svg};
+use gpui::{Context, CursorStyle, MouseButton, SharedString, div, img, prelude::*, px, svg};
 
 use crate::app_state::{AppState, notify_all_windows_settings};
 use crate::config::{ListColumn, SortBy};
@@ -90,11 +90,15 @@ impl FilesWindow {
             PlaceKind::Directory(p) => Some(p.as_path()),
             _ => None,
         };
-        let visible_columns: Vec<ListColumn> = settings
+        let name_width = settings
+            .name_column_width
+            .unwrap_or(280.0)
+            .clamp(140.0, 700.0);
+        let visible_columns: Vec<(ListColumn, f32)> = settings
             .columns_for_dir(current_dir)
             .iter()
             .filter(|c| c.visible)
-            .map(|c| c.column)
+            .map(|c| (c.column, c.effective_width()))
             .collect();
 
         let static_header = |label: &'static str| {
@@ -251,8 +255,9 @@ impl FilesWindow {
                     )
                     .child(
                         div()
-                            .flex_1()
-                            .min_w(px(160.0))
+                            .w(px(name_width))
+                            .flex_shrink_0()
+                            .overflow_hidden()
                             .flex()
                             .items_center()
                             .gap_2p5()
@@ -269,7 +274,7 @@ impl FilesWindow {
                                     .child(entry_name),
                             ),
                     )
-                    .children(visible_columns.iter().map(|&col| {
+                    .children(visible_columns.iter().map(|&(col, width)| {
                         let cell_text = match col {
                             ListColumn::Size => size_str.clone(),
                             ListColumn::Type => type_desc.clone(),
@@ -282,13 +287,14 @@ impl FilesWindow {
                             ListColumn::DetailedType => detailed_type.clone(),
                         };
                         div()
-                            .w(px(col.width_px()))
+                            .w(px(width))
                             .flex_shrink_0()
                             .text_xs()
                             .text_color(theme.text_secondary)
                             .truncate()
                             .child(cell_text)
                     }))
+                    .child(div().flex_1().min_w_0())
                     .child(
                         div()
                             .id(("row-star", idx))
@@ -336,13 +342,63 @@ impl FilesWindow {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(
+                    .child({
+                        let resizing_name = self.col_resizing.is_some_and(|r| r.column.is_none());
                         div()
-                            .flex_1()
-                            .min_w(px(160.0))
-                            .child(col_header("col-name", tr("Name"), SortBy::Name)),
-                    )
-                    .children(visible_columns.iter().map(|&col| {
+                            .w(px(name_width))
+                            .h_full()
+                            .flex_shrink_0()
+                            .relative()
+                            .flex()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(col_header("col-name", tr("Name"), SortBy::Name)),
+                            )
+                            .child(
+                                div()
+                                    .id("col-resize-name")
+                                    .absolute()
+                                    .right(px(-10.0))
+                                    .top_0()
+                                    .bottom_0()
+                                    .w(px(10.0))
+                                    .cursor(CursorStyle::ResizeLeftRight)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            if event.click_count >= 2 {
+                                                this.reset_column_width(None, cx);
+                                            } else {
+                                                this.col_resizing = Some(super::ColumnResizeState {
+                                                    column: None,
+                                                    start_x: event.position.x,
+                                                    start_width: name_width,
+                                                });
+                                                cx.notify();
+                                            }
+                                        }),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(1.5))
+                                            .h(px(14.0))
+                                            .rounded_full()
+                                            .bg(if resizing_name {
+                                                theme.accent
+                                            } else {
+                                                theme.border
+                                            }),
+                                    ),
+                            )
+                    })
+                    .children(visible_columns.iter().enumerate().map(|(col_idx, &(col, width))| {
                         let inner = match col {
                             ListColumn::Size => {
                                 col_header("col-size", tr("Size"), SortBy::Size).into_any_element()
@@ -368,8 +424,59 @@ impl FilesWindow {
                                     .into_any_element()
                             }
                         };
-                        div().w(px(col.width_px())).flex_shrink_0().child(inner)
+                        let resizing_this = self
+                            .col_resizing
+                            .is_some_and(|r| r.column == Some(col));
+                        div()
+                            .w(px(width))
+                            .h_full()
+                            .flex_shrink_0()
+                            .relative()
+                            .flex()
+                            .items_center()
+                            .child(div().flex_1().min_w_0().child(inner))
+                            .child(
+                                div()
+                                    .id(("col-resize", col_idx))
+                                    .absolute()
+                                    .right(px(-10.0))
+                                    .top_0()
+                                    .bottom_0()
+                                    .w(px(10.0))
+                                    .cursor(CursorStyle::ResizeLeftRight)
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                                            cx.stop_propagation();
+                                            if event.click_count >= 2 {
+                                                this.reset_column_width(Some(col), cx);
+                                            } else {
+                                                this.col_resizing = Some(super::ColumnResizeState {
+                                                    column: Some(col),
+                                                    start_x: event.position.x,
+                                                    start_width: width,
+                                                });
+                                                cx.notify();
+                                            }
+                                        }),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(1.5))
+                                            .h(px(14.0))
+                                            .rounded_full()
+                                            .bg(if resizing_this {
+                                                theme.accent
+                                            } else {
+                                                theme.border
+                                            }),
+                                    ),
+                            )
                     }))
+                    .child(div().flex_1().min_w_0())
                     .child(div().w(px(28.0)).flex_shrink_0()),
             )
             .child(

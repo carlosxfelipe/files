@@ -102,10 +102,20 @@ impl ListColumn {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ListColumnConfig {
     pub column: ListColumn,
     pub visible: bool,
+    #[serde(default)]
+    pub width: Option<f32>,
+}
+
+impl ListColumnConfig {
+    pub fn effective_width(&self) -> f32 {
+        self.width
+            .unwrap_or_else(|| self.column.width_px())
+            .clamp(56.0, 500.0)
+    }
 }
 
 pub fn default_list_columns() -> Vec<ListColumnConfig> {
@@ -114,6 +124,7 @@ pub fn default_list_columns() -> Vec<ListColumnConfig> {
         .map(|column| ListColumnConfig {
             column,
             visible: column.default_visible(),
+            width: None,
         })
         .collect()
 }
@@ -126,6 +137,7 @@ pub fn normalize_list_columns(cols: &mut Vec<ListColumnConfig>) {
             cols.push(ListColumnConfig {
                 column,
                 visible: column.default_visible(),
+                width: None,
             });
         }
     }
@@ -159,6 +171,7 @@ pub struct Settings {
     pub window_height: f32,
     pub list_columns: Vec<ListColumnConfig>,
     pub folder_list_columns: HashMap<PathBuf, Vec<ListColumnConfig>>,
+    pub name_column_width: Option<f32>,
 }
 
 impl Default for Settings {
@@ -185,6 +198,7 @@ impl Default for Settings {
             window_height: 620.0,
             list_columns: default_list_columns(),
             folder_list_columns: HashMap::new(),
+            name_column_width: None,
         }
     }
 }
