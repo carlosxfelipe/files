@@ -236,6 +236,29 @@ impl TextInput {
         cx.notify();
     }
 
+    fn word_range_at(&self, idx: usize) -> (usize, usize) {
+        let len = self.text.len();
+        let idx = idx.min(len);
+        let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+        let mut start = idx;
+        for (pos, ch) in self.text[..idx].char_indices().rev() {
+            if is_word(ch) {
+                start = pos;
+            } else {
+                break;
+            }
+        }
+        let mut end = idx;
+        for (rel, ch) in self.text[idx..].char_indices() {
+            if is_word(ch) {
+                end = idx + rel + ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        (start, end)
+    }
+
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         if self.text.is_empty() {
             return 0;
@@ -256,24 +279,40 @@ impl TextInput {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        cx.stop_propagation();
         self.focus_handle.focus(window, cx);
-        self.is_selecting = true;
         let idx = self.index_for_mouse_position(event.position);
-        if event.modifiers.shift {
-            self.select_to(idx, cx);
+        if event.click_count >= 3 {
+            self.is_selecting = false;
+            self.select_all(cx);
+        } else if event.click_count == 2 {
+            self.is_selecting = false;
+            let (start, end) = self.word_range_at(idx);
+            self.selected_range = start..end;
+            self.selection_reversed = false;
+            cx.notify();
         } else {
-            self.move_to(idx, cx);
+            self.is_selecting = true;
+            if event.modifiers.shift {
+                self.select_to(idx, cx);
+            } else {
+                self.move_to(idx, cx);
+            }
         }
     }
 
     fn on_mouse_move(&mut self, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
         if self.is_selecting {
+            cx.stop_propagation();
             let idx = self.index_for_mouse_position(event.position);
             self.select_to(idx, cx);
         }
     }
 
-    fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _cx: &mut Context<Self>) {
+    fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_selecting {
+            cx.stop_propagation();
+        }
         self.is_selecting = false;
     }
 

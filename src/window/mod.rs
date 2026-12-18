@@ -687,11 +687,7 @@ impl FilesWindow {
                 let _ = open_with_default_app(&expanded);
                 None
             } else {
-                self.show_toast(
-                    format!("{}: {}", tr("Location not found"), trimmed),
-                    true,
-                    cx,
-                );
+                show_native_alert_sheet(window, tr("Location not found"), trimmed);
                 None
             }
         };
@@ -2047,4 +2043,33 @@ impl Render for FilesWindow {
 
         root
     }
+}
+
+fn show_native_alert_sheet(window: &mut Window, title: &str, message: &str) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSAlert, NSAlertStyle, NSView};
+    use objc2_foundation::NSString;
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+        return;
+    };
+    // SAFETY: GPUI's AppKitWindowHandle.ns_view points to a valid NSView on the main thread.
+    let ns_view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+    let Some(ns_window) = ns_view.window() else {
+        return;
+    };
+
+    let alert = NSAlert::new(mtm);
+    alert.setAlertStyle(NSAlertStyle::Warning);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.addButtonWithTitle(&NSString::from_str("OK"));
+    alert.beginSheetModalForWindow_completionHandler(&ns_window, None);
 }

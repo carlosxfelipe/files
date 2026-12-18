@@ -186,8 +186,10 @@ impl FilesWindow {
 
         let path_widget = if self.location_editing {
             div()
+                .id("location-input-wrap")
                 .flex_1()
                 .min_w_0()
+                .occlude()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(self.location_input.clone())
                 .into_any_element()
@@ -206,13 +208,18 @@ impl FilesWindow {
             .flex()
             .items_center()
             .gap_2()
-            .on_mouse_down(MouseButton::Left, |event, window, _| {
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                let input_focused = this.location_input.read(cx).focus_handle.is_focused(window)
+                    || this.search_input.read(cx).focus_handle.is_focused(window);
+                if input_focused {
+                    return;
+                }
                 if event.click_count >= 2 {
                     window.zoom_window();
                 } else {
                     window.start_window_move();
                 }
-            });
+            }));
 
         if let Some(ref layout) = button_layout
             && !layout.left.is_empty()
