@@ -579,8 +579,16 @@ impl FilesWindow {
                 true,
                 false,
                 |this, _, cx| {
-                    this.modal = Some(ModalDialog::VisibleColumns);
-                    cx.notify();
+                    let current_dir = match &this.active().place {
+                        PlaceKind::Directory(p) => Some(p.clone()),
+                        _ => None,
+                    };
+                    let subtitle = this.active().place.title();
+                    crate::visible_columns::open_native_visible_columns_window(
+                        current_dir,
+                        subtitle,
+                        cx,
+                    );
                 },
             ),
         ]);

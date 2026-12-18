@@ -159,6 +159,7 @@ pub fn refresh_all_windows_theme(cx: &mut App) {
         }
         crate::preferences::sync_preferences_window(&cx.global::<AppState>().settings);
         crate::help::sync_help_window_appearance(cx.global::<AppState>().settings.color_scheme);
+        crate::visible_columns::sync_visible_columns_window(&cx.global::<AppState>().settings);
         if let Some(shortcuts) = shortcuts {
             let _ = shortcuts.update(cx, |_, _, cx| {
                 cx.notify();

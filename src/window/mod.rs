@@ -1367,7 +1367,7 @@ impl FilesWindow {
                 }
                 Err(e) => self.show_toast(e.to_string(), true, cx),
             },
-            ModalDialog::Conflict(_) | ModalDialog::VisibleColumns => {}
+            ModalDialog::Conflict(_) => {}
         }
         self.focus_handle.focus(window, cx);
         cx.notify();
@@ -2029,9 +2029,9 @@ impl Render for FilesWindow {
                                 ViewKind::Grid => self.render_grid_view(cx).into_any_element(),
                                 ViewKind::List => self.render_list_view(cx).into_any_element(),
                             })
-                            .children(self.render_rubber_band())
-                            .child(self.render_status_bar(cx)),
-                    ),
+                            .children(self.render_rubber_band()),
+                    )
+                    .child(self.render_status_bar(cx)),
             );
 
         if let Some(toast) = self.toast.clone() {

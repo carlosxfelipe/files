@@ -11,6 +11,7 @@ mod quicklook;
 mod text_input;
 mod theme;
 mod thumbnails;
+mod visible_columns;
 mod window;
 
 use std::path::PathBuf;

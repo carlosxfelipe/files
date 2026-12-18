@@ -787,27 +787,32 @@ impl FilesWindow {
                 format!("\"{}\" ({})", e.name, format_size(e.size))
             }
         } else {
-            let sum: u64 = selected.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
-            format!(
-                "{} {} ({})",
-                selected.len(),
-                tr("selected"),
-                format_size(sum)
-            )
+            let has_files = selected.iter().any(|e| !e.is_dir);
+            if has_files {
+                let sum: u64 = selected.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+                format!(
+                    "{} {} ({})",
+                    selected.len(),
+                    tr("selected"),
+                    format_size(sum)
+                )
+            } else {
+                format!("{} {}", selected.len(), tr("selected"))
+            }
         };
 
         div()
-            .absolute()
-            .bottom_2()
-            .right_3()
-            .px_2p5()
-            .py(px(3.0))
-            .rounded_md()
-            .bg(theme.headerbar_bg.opacity(0.92))
-            .border_1()
+            .h(px(24.0))
+            .w_full()
+            .px_3()
+            .bg(theme.headerbar_bg)
+            .border_t_1()
             .border_color(theme.border)
+            .flex()
+            .items_center()
+            .justify_center()
             .text_xs()
-            .text_color(theme.text_secondary)
+            .text_color(theme.text_muted)
             .child(text)
     }
 }
