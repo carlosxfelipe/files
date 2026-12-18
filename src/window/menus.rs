@@ -155,6 +155,7 @@ mod macos_menu {
             "ctx-cut" => Some("scissors"),
             "ctx-copy" => Some("doc.on.doc"),
             "ctx-dup" => Some("plus.square.on.square"),
+            "ctx-compress" => Some("archivebox"),
             "ctx-rename" | "sb-ctx-bm-rename" => Some("pencil"),
             "ctx-star" => Some("star"),
             "ctx-bookmark" | "pb-bookmark" => Some("bookmark"),
@@ -932,6 +933,44 @@ impl FilesWindow {
                         true,
                         false,
                         |this, _, cx| this.duplicate_selection(cx),
+                    ));
+                }
+                let all_archives = !selected.is_empty()
+                    && selected.iter().all(|e| {
+                        !e.is_dir
+                            && e.path
+                                .extension()
+                                .and_then(|ext| ext.to_str())
+                                .is_some_and(|ext| {
+                                    matches!(
+                                        ext.to_ascii_lowercase().as_str(),
+                                        "zip"
+                                            | "gz"
+                                            | "tgz"
+                                            | "bz2"
+                                            | "tbz2"
+                                            | "xz"
+                                            | "txz"
+                                            | "7z"
+                                            | "rar"
+                                            | "zst"
+                                            | "lz4"
+                                            | "tar"
+                                    )
+                                })
+                    });
+                if in_dir && !all_archives {
+                    items.push(MenuSpecItem::action(
+                        "ctx-compress",
+                        tr("Compress"),
+                        "",
+                        "",
+                        false,
+                        false,
+                        None,
+                        true,
+                        false,
+                        |this, _, cx| this.compress_selection(cx),
                     ));
                 }
                 items.push(MenuSpecItem::Divider);

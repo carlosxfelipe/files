@@ -39,7 +39,8 @@ use crate::fs_model::{
 };
 use crate::fs_ops::{
     ClipboardMode, ConflictAction, FileClipboard, TransferBatch, TransferKind, TransferStep,
-    UndoOp, create_empty_document, create_folder, delete_permanently, duplicate_items,
+    UndoOp, compress_items, create_empty_document, create_folder, delete_permanently,
+    duplicate_items,
     empty_trash, is_protected_system_path, move_to_trash_tracked, open_with_default_app,
     rename_item, restore_from_trash, unique_destination,
 };
@@ -1627,6 +1628,45 @@ impl FilesWindow {
         self.run_transfer_batch(batch, None, cx);
     }
 
+    pub fn compress_selection(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.active().place, PlaceKind::Directory(_)) {
+            return;
+        }
+        let paths: Vec<PathBuf> = self
+            .active()
+            .selected_entries()
+            .into_iter()
+            .map(|e| e.path)
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        let tab_id = self.active().id;
+        self.show_toast(tr("Compressing Files"), false, cx);
+        cx.spawn(async move |weak, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { compress_items(&paths) })
+                .await;
+            let _ = weak.update(cx, |this, cx| match res {
+                Ok(zip_path) => {
+                    let name = zip_path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("Archive.zip")
+                        .to_string();
+                    this.pending_select_path = Some(zip_path);
+                    this.show_toast(tr("Compressed “%s”").replacen("%s", &name, 1), false, cx);
+                    if let Some(idx) = this.tabs.iter().position(|t| t.id == tab_id) {
+                        this.load_tab_entries(idx, cx);
+                    }
+                }
+                Err(e) => this.show_toast(e.to_string(), true, cx),
+            });
+        })
+        .detach();
+    }
+
     pub fn duplicate_selection(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.active().place, PlaceKind::Directory(_)) {
             return;
@@ -1689,18 +1729,28 @@ impl FilesWindow {
             self.request_permanent_delete(paths, cx);
             return;
         }
-        match move_to_trash_tracked(&paths) {
-            Ok(trashed) => {
-                let n = trashed.len();
-                if n > 0 {
-                    cx.global_mut::<AppState>()
-                        .push_undo(UndoOp::Trash { items: trashed });
+        let tab_id = self.active().id;
+        cx.spawn(async move |weak, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { move_to_trash_tracked(&paths) })
+                .await;
+            let _ = weak.update(cx, |this, cx| match res {
+                Ok(trashed) => {
+                    let n = trashed.len();
+                    if n > 0 {
+                        cx.global_mut::<AppState>()
+                            .push_undo(UndoOp::Trash { items: trashed });
+                    }
+                    this.show_toast(format!("{} ({})", tr("Moved to Trash"), n), false, cx);
+                    if let Some(idx) = this.tabs.iter().position(|t| t.id == tab_id) {
+                        this.load_tab_entries(idx, cx);
+                    }
                 }
-                self.show_toast(format!("{} ({})", tr("Moved to Trash"), n), false, cx);
-                self.load_tab_entries(self.active_tab, cx);
-            }
-            Err(e) => self.show_toast(e.to_string(), true, cx),
-        }
+                Err(e) => this.show_toast(e.to_string(), true, cx),
+            });
+        })
+        .detach();
     }
 
     pub fn request_permanent_delete(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {

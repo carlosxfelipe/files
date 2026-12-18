@@ -408,6 +408,78 @@ pub fn paste_items(
     Ok((affected, clipboard.mode == ClipboardMode::Cut))
 }
 
+pub fn compress_items(paths: &[PathBuf]) -> Result<PathBuf> {
+    if paths.is_empty() {
+        return Err(anyhow!("No items selected to compress."));
+    }
+    let parent = paths[0]
+        .parent()
+        .ok_or_else(|| anyhow!("Cannot determine parent folder."))?;
+
+    let base_name = if paths.len() == 1 {
+        let p = &paths[0];
+        let raw = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("Archive");
+        if p.is_dir() {
+            format!("{raw}.zip")
+        } else {
+            let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or(raw);
+            format!("{stem}.zip")
+        }
+    } else {
+        "Archive.zip".to_string()
+    };
+
+    let dest_zip = unique_destination(parent, &base_name, false);
+
+    if paths.len() == 1 {
+        // Native macOS Finder Archive Utility compression via `ditto`.
+        let out = std::process::Command::new("ditto")
+            .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
+            .arg(&paths[0])
+            .arg(&dest_zip)
+            .output()
+            .context("Failed to launch ditto")?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(anyhow!(if err.is_empty() {
+                "Compression failed.".to_string()
+            } else {
+                err
+            }));
+        }
+    } else {
+        let mut names = Vec::with_capacity(paths.len());
+        for p in paths {
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| anyhow!("Invalid file name."))?;
+            names.push(name.to_string());
+        }
+        let out = std::process::Command::new("/usr/bin/zip")
+            .arg("-r")
+            .arg("-q")
+            .arg(&dest_zip)
+            .args(&names)
+            .current_dir(parent)
+            .output()
+            .context("Failed to launch zip")?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(anyhow!(if err.is_empty() {
+                "Compression failed.".to_string()
+            } else {
+                err
+            }));
+        }
+    }
+
+    Ok(dest_zip)
+}
+
 #[allow(dead_code)]
 pub fn move_items(paths: &[PathBuf], dest_dir: &Path) -> Result<Vec<PathBuf>> {
     if !dest_dir.is_dir() {
