@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 use gpui::App;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::{MainThreadMarker, class, msg_send, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
@@ -16,7 +16,9 @@ use objc2_app_kit::{
 use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use crate::app_state::{AppState, notify_all_windows_settings};
-use crate::config::{ClickPolicy, ColorScheme, DateFormat, Settings, SortBy, ViewKind};
+use crate::config::{
+    ClickPolicy, ColorScheme, DateFormat, QuickAccessItem, Settings, SortBy, ViewKind,
+};
 use crate::i18n::tr;
 
 const TAG_STYLE: isize = 1;
@@ -30,6 +32,7 @@ const TAG_DATE_FORMAT: isize = 8;
 const TAG_RECURSIVE_SEARCH: isize = 9;
 const TAG_LOCATION_ENTRY: isize = 10;
 const TAG_CONFIRM_DELETE: isize = 11;
+const TAG_QUICK_ACCESS_BASE: isize = 100;
 
 #[derive(Debug, Clone, Copy)]
 enum PrefAction {
@@ -44,6 +47,7 @@ enum PrefAction {
     SetRecursiveSearch(bool),
     SetAlwaysUseLocationEntry(bool),
     SetConfirmDeletePermanently(bool),
+    SetQuickAccess(QuickAccessItem, bool),
 }
 
 struct NativePreferencesControls {
@@ -60,6 +64,7 @@ struct NativePreferencesControls {
     recursive_search_switch: Retained<NSSwitch>,
     location_entry_switch: Retained<NSSwitch>,
     confirm_delete_switch: Retained<NSSwitch>,
+    quick_access_switches: Vec<(QuickAccessItem, Retained<NSSwitch>)>,
 }
 
 thread_local! {
@@ -69,6 +74,7 @@ thread_local! {
 
 static TARGET_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
 static WINDOW_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
+static FLIPPED_VIEW_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
 
 fn target_class() -> &'static AnyClass {
     TARGET_CLASS.get_or_init(|| {
@@ -100,6 +106,21 @@ fn prefs_window_class() -> &'static AnyClass {
 
 extern "C" fn on_cancel_operation(this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) {
     let _: () = unsafe { msg_send![this, close] };
+}
+
+fn flipped_view_class() -> &'static AnyClass {
+    FLIPPED_VIEW_CLASS.get_or_init(|| {
+        let mut builder = ClassBuilder::new(c"FilesPreferencesFlippedView", class!(NSView))
+            .expect("FilesPreferencesFlippedView class already registered");
+        unsafe {
+            builder.add_method(sel!(isFlipped), is_flipped as extern "C" fn(_, Sel) -> Bool);
+        }
+        builder.register()
+    })
+}
+
+extern "C" fn is_flipped(_this: &AnyObject, _cmd: Sel) -> Bool {
+    Bool::YES
 }
 
 extern "C" fn on_control_changed(_this: &AnyObject, _cmd: Sel, sender: *mut AnyObject) {
@@ -179,6 +200,13 @@ extern "C" fn on_control_changed(_this: &AnyObject, _cmd: Sel, sender: *mut AnyO
                 state == NSControlStateValueOn,
             ))
         }
+        tag if tag >= TAG_QUICK_ACCESS_BASE => {
+            let idx = (tag - TAG_QUICK_ACCESS_BASE) as usize;
+            QuickAccessItem::ALL.get(idx).map(|&item| {
+                let state: isize = unsafe { msg_send![sender, state] };
+                PrefAction::SetQuickAccess(item, state == NSControlStateValueOn)
+            })
+        }
         _ => None,
     };
 
@@ -204,6 +232,9 @@ fn apply_action(action: PrefAction, settings: &mut Settings) {
         PrefAction::SetRecursiveSearch(v) => settings.recursive_search = v,
         PrefAction::SetAlwaysUseLocationEntry(v) => settings.always_use_location_entry = v,
         PrefAction::SetConfirmDeletePermanently(v) => settings.confirm_delete_permanently = v,
+        PrefAction::SetQuickAccess(item, visible) => {
+            settings.quick_access.set_visible(item, visible);
+        }
     }
 }
 
@@ -261,6 +292,9 @@ fn sync_controls(controls: &NativePreferencesControls, settings: &Settings) {
         &controls.confirm_delete_switch,
         settings.confirm_delete_permanently,
     );
+    for (item, sw) in &controls.quick_access_switches {
+        set_switch_state(sw, settings.quick_access.is_visible(*item));
+    }
 }
 
 fn make_switch(
@@ -586,6 +620,15 @@ fn build_native_preferences_window(
         mtm,
     );
 
+    let mut quick_access_switches = Vec::with_capacity(QuickAccessItem::ALL.len());
+    let mut quick_access_rows = Vec::with_capacity(QuickAccessItem::ALL.len());
+    for (idx, &item) in QuickAccessItem::ALL.iter().enumerate() {
+        let sw = make_switch(TAG_QUICK_ACCESS_BASE + idx as isize, &target, mtm);
+        quick_access_rows.push(make_row(tr(item.label_key()), None, &sw, mtm));
+        quick_access_switches.push((item, sw));
+    }
+    let quick_access_section = make_section(tr("Quick Access"), &quick_access_rows, mtm);
+
     let root_stack = NSStackView::new(mtm);
     root_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     root_stack.setAlignment(NSLayoutAttribute::Leading);
@@ -601,11 +644,37 @@ fn build_native_preferences_window(
     root_stack.addArrangedSubview(&appearance_section);
     root_stack.addArrangedSubview(&general_section);
     root_stack.addArrangedSubview(&search_section);
+    root_stack.addArrangedSubview(&quick_access_section);
 
-    for sec in [&appearance_section, &general_section, &search_section] {
+    for sec in [
+        &appearance_section,
+        &general_section,
+        &search_section,
+        &quick_access_section,
+    ] {
         let w = sec.widthAnchor().constraintEqualToAnchor_constant(&root_stack.widthAnchor(), -40.0);
         w.setActive(true);
     }
+
+    let doc_view: Retained<NSView> = unsafe { msg_send![flipped_view_class(), new] };
+    doc_view.setTranslatesAutoresizingMaskIntoConstraints(false);
+    doc_view.addSubview(&root_stack);
+    root_stack
+        .leadingAnchor()
+        .constraintEqualToAnchor(&doc_view.leadingAnchor())
+        .setActive(true);
+    root_stack
+        .trailingAnchor()
+        .constraintEqualToAnchor(&doc_view.trailingAnchor())
+        .setActive(true);
+    root_stack
+        .topAnchor()
+        .constraintEqualToAnchor(&doc_view.topAnchor())
+        .setActive(true);
+    root_stack
+        .bottomAnchor()
+        .constraintEqualToAnchor(&doc_view.bottomAnchor())
+        .setActive(true);
 
     let scroll = NSScrollView::new(mtm);
     scroll.setHasVerticalScroller(true);
@@ -613,18 +682,18 @@ fn build_native_preferences_window(
     scroll.setDrawsBackground(false);
     scroll.setBorderType(objc2_app_kit::NSBorderType::NoBorder);
     scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
-    scroll.setDocumentView(Some(&root_stack));
+    scroll.setDocumentView(Some(&doc_view));
 
     let clip_view = scroll.contentView();
-    root_stack
+    doc_view
         .widthAnchor()
         .constraintEqualToAnchor(&clip_view.widthAnchor())
         .setActive(true);
-    root_stack
+    doc_view
         .topAnchor()
         .constraintEqualToAnchor(&clip_view.topAnchor())
         .setActive(true);
-    root_stack
+    doc_view
         .leadingAnchor()
         .constraintEqualToAnchor(&clip_view.leadingAnchor())
         .setActive(true);
@@ -647,6 +716,10 @@ fn build_native_preferences_window(
             .bottomAnchor()
             .constraintEqualToAnchor(&content.bottomAnchor())
             .setActive(true);
+        content.layoutSubtreeIfNeeded();
+        let fit = root_stack.fittingSize();
+        window.setContentSize(NSSize::new(560.0, fit.height.clamp(440.0, 680.0)));
+        window.center();
     }
 
     let controls = NativePreferencesControls {
@@ -663,6 +736,7 @@ fn build_native_preferences_window(
         recursive_search_switch,
         location_entry_switch,
         confirm_delete_switch,
+        quick_access_switches,
     };
     sync_controls(&controls, settings);
     controls

@@ -147,6 +147,121 @@ pub const DEFAULT_SIDEBAR_WIDTH: f32 = 216.0;
 pub const MIN_SIDEBAR_WIDTH: f32 = 140.0;
 pub const MAX_SIDEBAR_WIDTH: f32 = 380.0;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QuickAccessItem {
+    Recent,
+    Starred,
+    Home,
+    Applications,
+    Desktop,
+    Documents,
+    Downloads,
+    Pictures,
+    Music,
+    Videos,
+    Trash,
+}
+
+impl QuickAccessItem {
+    pub const ALL: [Self; 11] = [
+        Self::Recent,
+        Self::Starred,
+        Self::Home,
+        Self::Applications,
+        Self::Desktop,
+        Self::Documents,
+        Self::Downloads,
+        Self::Pictures,
+        Self::Music,
+        Self::Videos,
+        Self::Trash,
+    ];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Recent => "Recent",
+            Self::Starred => "Starred",
+            Self::Home => "Home",
+            Self::Applications => "Applications",
+            Self::Desktop => "Desktop",
+            Self::Documents => "Documents",
+            Self::Downloads => "Downloads",
+            Self::Pictures => "Pictures",
+            Self::Music => "Music",
+            Self::Videos => "Videos",
+            Self::Trash => "Trash",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuickAccessSettings {
+    pub recent: bool,
+    pub starred: bool,
+    pub home: bool,
+    pub applications: bool,
+    pub desktop: bool,
+    pub documents: bool,
+    pub downloads: bool,
+    pub pictures: bool,
+    pub music: bool,
+    pub videos: bool,
+    pub trash: bool,
+}
+
+impl Default for QuickAccessSettings {
+    fn default() -> Self {
+        Self {
+            recent: true,
+            starred: true,
+            home: true,
+            applications: true,
+            desktop: true,
+            documents: true,
+            downloads: true,
+            pictures: true,
+            music: true,
+            videos: true,
+            trash: true,
+        }
+    }
+}
+
+impl QuickAccessSettings {
+    pub fn is_visible(&self, item: QuickAccessItem) -> bool {
+        match item {
+            QuickAccessItem::Recent => self.recent,
+            QuickAccessItem::Starred => self.starred,
+            QuickAccessItem::Home => self.home,
+            QuickAccessItem::Applications => self.applications,
+            QuickAccessItem::Desktop => self.desktop,
+            QuickAccessItem::Documents => self.documents,
+            QuickAccessItem::Downloads => self.downloads,
+            QuickAccessItem::Pictures => self.pictures,
+            QuickAccessItem::Music => self.music,
+            QuickAccessItem::Videos => self.videos,
+            QuickAccessItem::Trash => self.trash,
+        }
+    }
+
+    pub fn set_visible(&mut self, item: QuickAccessItem, visible: bool) {
+        match item {
+            QuickAccessItem::Recent => self.recent = visible,
+            QuickAccessItem::Starred => self.starred = visible,
+            QuickAccessItem::Home => self.home = visible,
+            QuickAccessItem::Applications => self.applications = visible,
+            QuickAccessItem::Desktop => self.desktop = visible,
+            QuickAccessItem::Documents => self.documents = visible,
+            QuickAccessItem::Downloads => self.downloads = visible,
+            QuickAccessItem::Pictures => self.pictures = visible,
+            QuickAccessItem::Music => self.music = visible,
+            QuickAccessItem::Videos => self.videos = visible,
+            QuickAccessItem::Trash => self.trash = visible,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -167,6 +282,7 @@ pub struct Settings {
     pub show_image_thumbnails: bool,
     pub sidebar_visible: bool,
     pub sidebar_width: f32,
+    pub quick_access: QuickAccessSettings,
     pub window_width: f32,
     pub window_height: f32,
     pub list_columns: Vec<ListColumnConfig>,
@@ -194,6 +310,7 @@ impl Default for Settings {
             show_image_thumbnails: true,
             sidebar_visible: true,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            quick_access: QuickAccessSettings::default(),
             window_width: 980.0,
             window_height: 620.0,
             list_columns: default_list_columns(),
@@ -403,5 +520,29 @@ pub fn standard_dirs() -> StandardDirs {
         pictures: check(ud.as_ref().and_then(|u| u.picture_dir()), "Pictures"),
         videos: check(ud.as_ref().and_then(|u| u.video_dir()), "Videos"),
         home,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quick_access_defaults_all_visible_and_roundtrips() {
+        let mut settings: Settings = serde_json::from_str("{}").expect("deserialize empty settings");
+        for item in QuickAccessItem::ALL {
+            assert!(settings.quick_access.is_visible(item));
+        }
+
+        settings
+            .quick_access
+            .set_visible(QuickAccessItem::Applications, false);
+        settings.quick_access.set_visible(QuickAccessItem::Videos, false);
+        assert!(!settings.quick_access.is_visible(QuickAccessItem::Applications));
+        assert!(!settings.quick_access.is_visible(QuickAccessItem::Videos));
+
+        let json = serde_json::to_string(&settings).expect("serialize settings");
+        let parsed: Settings = serde_json::from_str(&json).expect("deserialize settings");
+        assert_eq!(parsed.quick_access, settings.quick_access);
     }
 }

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use gpui::{Context, CursorStyle, MouseButton, MouseDownEvent, Window, div, prelude::*, px, svg};
 
 use crate::app_state::{AppState, notify_all_windows_user_data};
-use crate::config::standard_dirs;
+use crate::config::{QuickAccessItem, standard_dirs};
 use crate::fs_model::{PlaceKind, format_size};
 use crate::fs_ops::is_protected_system_path;
 use crate::i18n::tr;
@@ -20,40 +20,61 @@ impl FilesWindow {
         let dirs = standard_dirs();
         let active_place = &self.active().place;
         let bookmarks = cx.global::<AppState>().user_data.bookmarks.clone();
+        let quick_access = cx.global::<AppState>().settings.quick_access.clone();
         let top_pad = if !window.is_fullscreen() {
             px(44.0)
         } else {
             px(12.0)
         };
 
-        let mut places: Vec<(&'static str, String, PlaceKind)> = vec![
-            ("icons/recent.svg", tr("Recent").to_string(), PlaceKind::Recent),
-            ("icons/star-filled.svg", tr("Starred").to_string(), PlaceKind::Starred),
-            (
-                "icons/home.svg",
-                tr("Home").to_string(),
-                PlaceKind::Directory(dirs.home.clone()),
-            ),
-        ];
-
-        for (icon, label, opt_path) in [
-            (
-                "icons/apps.svg",
-                tr("Applications"),
-                Some(PathBuf::from("/Applications")).filter(|p| p.is_dir()),
-            ),
-            ("icons/folder-desktop.svg", tr("Desktop"), dirs.desktop),
-            ("icons/folder-documents.svg", tr("Documents"), dirs.documents),
-            ("icons/folder-download.svg", tr("Downloads"), dirs.downloads),
-            ("icons/folder-pictures.svg", tr("Pictures"), dirs.pictures),
-            ("icons/folder-music.svg", tr("Music"), dirs.music),
-            ("icons/folder-videos.svg", tr("Videos"), dirs.videos),
-        ] {
-            if let Some(p) = opt_path {
-                places.push((icon, label.to_string(), PlaceKind::Directory(p)));
+        let mut places: Vec<(&'static str, String, PlaceKind)> = Vec::new();
+        for item in QuickAccessItem::ALL {
+            if !quick_access.is_visible(item) {
+                continue;
+            }
+            let target = match item {
+                QuickAccessItem::Recent => Some(("icons/recent.svg", PlaceKind::Recent)),
+                QuickAccessItem::Starred => Some(("icons/star-filled.svg", PlaceKind::Starred)),
+                QuickAccessItem::Trash => Some(("icons/trash.svg", PlaceKind::Trash)),
+                QuickAccessItem::Home => {
+                    Some(("icons/home.svg", PlaceKind::Directory(dirs.home.clone())))
+                }
+                QuickAccessItem::Applications => Some(PathBuf::from("/Applications"))
+                    .filter(|p| p.is_dir())
+                    .map(|p| ("icons/apps.svg", PlaceKind::Directory(p))),
+                QuickAccessItem::Desktop => dirs
+                    .desktop
+                    .as_ref()
+                    .map(|p| ("icons/folder-desktop.svg", PlaceKind::Directory(p.clone()))),
+                QuickAccessItem::Documents => dirs.documents.as_ref().map(|p| {
+                    (
+                        "icons/folder-documents.svg",
+                        PlaceKind::Directory(p.clone()),
+                    )
+                }),
+                QuickAccessItem::Downloads => dirs
+                    .downloads
+                    .as_ref()
+                    .map(|p| ("icons/folder-download.svg", PlaceKind::Directory(p.clone()))),
+                QuickAccessItem::Pictures => dirs
+                    .pictures
+                    .as_ref()
+                    .map(|p| ("icons/folder-pictures.svg", PlaceKind::Directory(p.clone()))),
+                QuickAccessItem::Music => dirs
+                    .music
+                    .as_ref()
+                    .map(|p| ("icons/folder-music.svg", PlaceKind::Directory(p.clone()))),
+                QuickAccessItem::Videos => dirs
+                    .videos
+                    .as_ref()
+                    .map(|p| ("icons/folder-videos.svg", PlaceKind::Directory(p.clone()))),
+            };
+            if let Some((icon, place)) = target {
+                places.push((icon, tr(item.label_key()).to_string(), place));
             }
         }
-        places.push(("icons/trash.svg", tr("Trash").to_string(), PlaceKind::Trash));
+        let has_places = !places.is_empty();
+        let has_bookmarks = !bookmarks.is_empty();
 
         let place_row = |id_prefix: &'static str,
                          idx: usize,
@@ -254,52 +275,58 @@ impl FilesWindow {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(
-                        div()
-                            .mt_1()
-                            .mb_1()
-                            .px_4()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text_muted)
-                            .child(tr("Quick Access")),
-                    )
-                    .children(
-                        places
-                            .into_iter()
-                            .enumerate()
-                            .map(|(i, (icon, label, target))| {
-                                place_row("sb-place", i, icon, label, target, None, cx)
-                            }),
-                    )
-                    .when(!bookmarks.is_empty(), |d| {
-                        d.child(div().mx_3().my_1p5().h(px(1.0)).bg(theme.subtle_border))
-                            .child(
-                                div()
-                                    .mt_1()
-                                    .mb_1()
-                                    .px_4()
-                                    .text_xs()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme.text_muted)
-                                    .child(tr("Bookmarks")),
+                    .when(has_places, |d| {
+                        d.child(
+                            div()
+                                .mt_1()
+                                .mb_1()
+                                .px_4()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text_muted)
+                                .child(tr("Quick Access")),
+                        )
+                        .children(
+                            places
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (icon, label, target))| {
+                                    place_row("sb-place", i, icon, label, target, None, cx)
+                                }),
+                        )
+                    })
+                    .when(has_bookmarks, |d| {
+                        d.when(has_places, |d| {
+                            d.child(div().mx_3().my_1p5().h(px(1.0)).bg(theme.subtle_border))
+                        })
+                        .child(
+                            div()
+                                .mt_1()
+                                .mb_1()
+                                .px_4()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text_muted)
+                                .child(tr("Bookmarks")),
+                        )
+                        .children(bookmarks.into_iter().enumerate().map(|(i, bm)| {
+                            let target = PlaceKind::Directory(bm.path.clone());
+                            place_row(
+                                "sb-bm",
+                                i,
+                                "icons/bookmark.svg",
+                                bm.name,
+                                target,
+                                Some(bm.path),
+                                cx,
                             )
-                            .children(bookmarks.into_iter().enumerate().map(|(i, bm)| {
-                                let target = PlaceKind::Directory(bm.path.clone());
-                                place_row(
-                                    "sb-bm",
-                                    i,
-                                    "icons/bookmark.svg",
-                                    bm.name,
-                                    target,
-                                    Some(bm.path),
-                                    cx,
-                                )
-                            }))
+                        }))
                     })
                     .when(!self.volumes.is_empty(), |d| {
-                        d.child(div().mx_3().my_1p5().h(px(1.0)).bg(theme.subtle_border))
-                            .child(
+                        d.when(has_places || has_bookmarks, |d| {
+                            d.child(div().mx_3().my_1p5().h(px(1.0)).bg(theme.subtle_border))
+                        })
+                        .child(
                                 div()
                                     .mt_1()
                                     .mb_1()
