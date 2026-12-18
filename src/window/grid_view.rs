@@ -1,0 +1,424 @@
+use gpui::{Context, MouseButton, SharedString, div, img, prelude::*, px, svg};
+
+use crate::app_state::AppState;
+use crate::fs_model::{FileEntry, PlaceKind, format_size};
+use crate::i18n::tr;
+use crate::thumbnails::video_thumb_key;
+
+use super::{DragFilesPreview, DraggedFiles, FilesWindow};
+
+impl FilesWindow {
+    pub(super) fn render_grid_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let settings = cx.global::<AppState>().settings.clone();
+        let icon_px = settings.grid_icon_px();
+        let cell_w = settings.grid_cell_width();
+        let tab = self.active();
+
+        if let Some(ref err) = tab.error {
+            self.visible_item_bounds.borrow_mut().clear();
+            return self.render_empty_state(
+                "icons/info.svg",
+                tr("Unable to Open Location"),
+                err.clone(),
+                cx,
+            );
+        }
+        if !tab.loading && tab.visible_entries.is_empty() {
+            self.visible_item_bounds.borrow_mut().clear();
+            let title = if tab.search_open && !tab.search_query.trim().is_empty() {
+                tr("No Results Found")
+            } else {
+                tr("Folder is Empty")
+            };
+            return self.render_empty_state("icons/folder.svg", title, String::new(), cx);
+        }
+
+        let entries = tab.visible_entries.clone();
+        let selected = tab.selected_paths.clone();
+        let show_thumbs = settings.show_image_thumbnails;
+
+        let mut cells = Vec::with_capacity(entries.len());
+        for (idx, entry) in entries.into_iter().enumerate() {
+            let is_selected = selected.contains(&entry.path);
+            cells.push(self.render_grid_cell(
+                idx,
+                entry,
+                is_selected,
+                icon_px,
+                cell_w,
+                show_thumbs,
+                cx,
+            ));
+        }
+
+        div()
+            .id("grid-scroll")
+            .track_scroll(&self.grid_scroll_handle)
+            .size_full()
+            .overflow_y_scroll()
+            .p_4()
+            .pb_10()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event, window, cx| {
+                    cx.stop_propagation();
+                    this.begin_rubber_band(event, window, cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    this.focus_handle.focus(window, cx);
+                    this.open_context_menu(event.position, None, window, cx);
+                }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2p5()
+                    .on_children_prepainted({
+                        let ib = self.visible_item_bounds.clone();
+                        move |bounds, _, _| {
+                            *ib.borrow_mut() = bounds;
+                        }
+                    })
+                    .children(cells),
+            )
+            .into_any_element()
+    }
+
+    fn render_grid_cell(
+        &self,
+        idx: usize,
+        entry: FileEntry,
+        is_selected: bool,
+        icon_px: f32,
+        cell_w: f32,
+        show_thumbs: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let theme = &self.theme;
+        let path_for_ctx = entry.path.clone();
+        let is_starred = entry.is_starred;
+        let is_dir = entry.is_dir;
+        let entry_path = entry.path.clone();
+        let icon_asset = theme.themed_icon_path(entry.adwaita_icon_path());
+        let drag_icon = icon_asset.clone();
+        let name = entry.name.clone();
+        let max_label_chars = (((cell_w - 12.0) / 5.8).floor() as usize).max(10) * 3;
+        let display_name = truncate_middle_label(&name, max_label_chars);
+        let sub_label = if entry.is_dir {
+            String::new()
+        } else {
+            format_size(entry.size)
+        };
+        let in_trash = matches!(self.active().place, PlaceKind::Trash);
+
+        let drag_paths = if is_selected && !self.active().selected_paths.is_empty() {
+            self.active()
+                .selected_entries()
+                .into_iter()
+                .map(|e| e.path)
+                .collect::<Vec<_>>()
+        } else {
+            vec![entry_path.clone()]
+        };
+        let drag_count = drag_paths.len();
+        let drag_label: SharedString = name.clone().into();
+        let preview_bg = theme.elevated_bg;
+        let preview_border = theme.border;
+        let preview_text = theme.text;
+        let preview_accent = theme.accent;
+        let drop_accent = theme.accent;
+        let drop_dir_check = entry_path.clone();
+        let drop_dir_target = entry_path.clone();
+
+        let video_thumb = if show_thumbs {
+            video_thumb_key(&entry)
+                .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
+        } else {
+            None
+        };
+
+        let icon_el = if show_thumbs && entry.is_image_previewable {
+            div()
+                .size(px(icon_px))
+                .rounded_md()
+                .overflow_hidden()
+                .bg(theme.card_bg)
+                .border_1()
+                .border_color(theme.subtle_border)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    img(entry.path.clone())
+                        .size(px(icon_px))
+                        .object_fit(gpui::ObjectFit::Cover),
+                )
+                .into_any_element()
+        } else if let Some(thumb_path) = video_thumb {
+            div()
+                .size(px(icon_px))
+                .rounded_md()
+                .overflow_hidden()
+                .bg(theme.card_bg)
+                .border_1()
+                .border_color(theme.subtle_border)
+                .relative()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    img(thumb_path)
+                        .size(px(icon_px))
+                        .object_fit(gpui::ObjectFit::Cover),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .bottom_1()
+                        .right_1()
+                        .size(px(18.0))
+                        .rounded_full()
+                        .bg(gpui::black().opacity(0.62))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            svg()
+                                .path("icons/play.svg")
+                                .size(px(10.0))
+                                .text_color(gpui::white()),
+                        ),
+                )
+                .into_any_element()
+        } else {
+            img(icon_asset.clone())
+                .size(px(icon_px))
+                .into_any_element()
+        };
+
+        div()
+            .id(("grid-item", idx))
+            .w(px(cell_w))
+            .px_1p5()
+            .py_2()
+            .rounded_lg()
+            .cursor_pointer()
+            .bg(if is_selected {
+                theme.selection_bg
+            } else {
+                gpui::transparent_black()
+            })
+            .border_1()
+            .border_color(if is_selected {
+                theme.selection_border
+            } else {
+                gpui::transparent_black()
+            })
+            .hover(|s| {
+                if is_selected {
+                    s
+                } else {
+                    s.bg(theme.hover_bg)
+                }
+            })
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1p5()
+            .relative()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event, window, cx| {
+                    this.handle_entry_mouse_down(idx, event, window, cx);
+                }),
+            )
+            .on_click(cx.listener(move |this, event, window, cx| {
+                this.handle_entry_clicked(idx, event, window, cx);
+            }))
+            .when(!in_trash, |d| {
+                d.on_drag(
+                    DraggedFiles { paths: drag_paths },
+                    move |_, cursor_offset, _, cx| {
+                        let label = drag_label.clone();
+                        let icon_path = drag_icon.clone();
+                        cx.new(move |_| DragFilesPreview {
+                            icon_path,
+                            label,
+                            count: drag_count,
+                            cursor_offset,
+                            bg: preview_bg,
+                            border: preview_border,
+                            text: preview_text,
+                            accent: preview_accent,
+                        })
+                    },
+                )
+            })
+            .when(is_dir && !in_trash, |d| {
+                let can_drop_dir = drop_dir_check.clone();
+                d.can_drop(move |any, _, _| {
+                    any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
+                        dragged
+                            .paths
+                            .iter()
+                            .all(|p| p != &can_drop_dir && !can_drop_dir.starts_with(p))
+                    })
+                })
+                .drag_over::<DraggedFiles>(move |style, _, _, _| {
+                    style
+                        .bg(drop_accent.opacity(0.22))
+                        .border_color(drop_accent)
+                })
+                .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
+                    this.drop_paths_onto_folder(
+                        dragged.paths.clone(),
+                        drop_dir_target.clone(),
+                        cx,
+                    );
+                }))
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.focus_handle.focus(window, cx);
+                    if !this.active().selected_paths.contains(&path_for_ctx) {
+                        this.active_mut().select_single(idx);
+                        cx.notify();
+                    }
+                    this.open_context_menu(
+                        event.position,
+                        Some(path_for_ctx.clone()),
+                        window,
+                        cx,
+                    );
+                }),
+            )
+            .when(is_starred, |d| {
+                d.child(
+                    div().absolute().top_1p5().right_1p5().child(
+                        svg()
+                            .path("icons/star-filled.svg")
+                            .size(px(12.0))
+                            .text_color(theme.star_color),
+                    ),
+                )
+            })
+            .child(icon_el)
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .text_xs()
+                    .line_height(px(15.0))
+                    .font_weight(if is_selected {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::NORMAL
+                    })
+                    .text_center()
+                    .text_color(theme.text)
+                    .line_clamp(3)
+                    .text_ellipsis()
+                    .child(display_name),
+            )
+            .when(!sub_label.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(theme.text_muted)
+                        .child(sub_label),
+                )
+            })
+            .into_any_element()
+    }
+
+    pub(super) fn render_empty_state(
+        &self,
+        icon: &'static str,
+        title: &str,
+        subtitle: String,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let theme = &self.theme;
+        div()
+            .id("empty-state")
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .p_8()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    this.focus_handle.focus(window, cx);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    this.focus_handle.focus(window, cx);
+                    this.open_context_menu(event.position, None, window, cx);
+                }),
+            )
+            .child(
+                svg()
+                    .path(icon)
+                    .size(px(56.0))
+                    .text_color(theme.text_muted.opacity(0.45)),
+            )
+            .child(
+                div()
+                    .text_base()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme.text_secondary)
+                    .child(title.to_string()),
+            )
+            .when(!subtitle.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .text_center()
+                        .child(subtitle),
+                )
+            })
+            .into_any_element()
+    }
+}
+
+fn truncate_middle_label(name: &str, max_chars: usize) -> String {
+    let total = name.chars().count();
+    if total <= max_chars || max_chars <= 5 {
+        return name.to_string();
+    }
+    let keep = max_chars - 1;
+    let tail_len = (keep * 2 / 5).max(4).min(keep - 1);
+    let head_len = keep - tail_len;
+    let head: String = name.chars().take(head_len).collect();
+    let tail: String = name.chars().skip(total - tail_len).collect();
+    format!("{}…{}", head.trim_end(), tail.trim_start())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::truncate_middle_label;
+
+    #[test]
+    fn middle_truncation_keeps_distinguishing_suffix() {
+        let a = "Screen Recording iPhone 16 Very Long Device Name 05-12-2026 at 02.20.04 (1).mp4";
+        let b = "Screen Recording iPhone 16 Very Long Device Name 05-12-2026 at 02.20.04.mp4";
+        let ta = truncate_middle_label(a, 54);
+        let tb = truncate_middle_label(b, 54);
+        assert!(ta.ends_with("(1).mp4"));
+        assert!(tb.ends_with("04.mp4"));
+        assert_ne!(ta, tb);
+    }
+}

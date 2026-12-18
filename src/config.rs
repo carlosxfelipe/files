@@ -1,0 +1,393 @@
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use directories::{ProjectDirs, UserDirs};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ColorScheme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ViewKind {
+    #[default]
+    Grid,
+    List,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SortBy {
+    #[default]
+    Name,
+    Size,
+    Type,
+    Modified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ClickPolicy {
+    #[default]
+    Double,
+    Single,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DateFormat {
+    #[default]
+    Simple,
+    Detailed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ListColumn {
+    Size,
+    Type,
+    Owner,
+    Group,
+    Permissions,
+    Modified,
+    Accessed,
+    Created,
+    DetailedType,
+}
+
+impl ListColumn {
+    pub const ALL: [Self; 9] = [
+        Self::Size,
+        Self::Type,
+        Self::Owner,
+        Self::Group,
+        Self::Permissions,
+        Self::Modified,
+        Self::Accessed,
+        Self::Created,
+        Self::DetailedType,
+    ];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Size => "Size",
+            Self::Type => "Type",
+            Self::Owner => "Owner",
+            Self::Group => "Group",
+            Self::Permissions => "Permissions",
+            Self::Modified => "Modified",
+            Self::Accessed => "Accessed",
+            Self::Created => "Created",
+            Self::DetailedType => "Detailed Type",
+        }
+    }
+
+    pub fn default_visible(self) -> bool {
+        matches!(self, Self::Size | Self::Type | Self::Modified)
+    }
+
+    pub fn width_px(self) -> f32 {
+        match self {
+            Self::Size => 86.0,
+            Self::Type => 125.0,
+            Self::Owner => 105.0,
+            Self::Group => 105.0,
+            Self::Permissions => 105.0,
+            Self::Modified => 140.0,
+            Self::Accessed => 140.0,
+            Self::Created => 140.0,
+            Self::DetailedType => 165.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListColumnConfig {
+    pub column: ListColumn,
+    pub visible: bool,
+}
+
+pub fn default_list_columns() -> Vec<ListColumnConfig> {
+    ListColumn::ALL
+        .into_iter()
+        .map(|column| ListColumnConfig {
+            column,
+            visible: column.default_visible(),
+        })
+        .collect()
+}
+
+pub fn normalize_list_columns(cols: &mut Vec<ListColumnConfig>) {
+    let mut seen = HashSet::new();
+    cols.retain(|c| seen.insert(c.column));
+    for column in ListColumn::ALL {
+        if !seen.contains(&column) {
+            cols.push(ListColumnConfig {
+                column,
+                visible: column.default_visible(),
+            });
+        }
+    }
+}
+
+pub const DEFAULT_SIDEBAR_WIDTH: f32 = 216.0;
+pub const MIN_SIDEBAR_WIDTH: f32 = 140.0;
+pub const MAX_SIDEBAR_WIDTH: f32 = 380.0;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub color_scheme: ColorScheme,
+    pub default_view: ViewKind,
+    pub grid_zoom_level: u8, // 0..=4 (36, 48, 64, 88, 112 px)
+    pub list_zoom_level: u8, // 0..=2 (18, 22, 28 px)
+    pub sort_by: SortBy,
+    pub sort_descending: bool,
+    pub folders_first: bool,
+    pub show_hidden: bool,
+    pub click_policy: ClickPolicy,
+    pub date_format: DateFormat,
+    pub confirm_delete_permanently: bool,
+    pub show_delete_permanently: bool,
+    pub always_use_location_entry: bool,
+    pub recursive_search: bool,
+    pub show_image_thumbnails: bool,
+    pub sidebar_visible: bool,
+    pub sidebar_width: f32,
+    pub window_width: f32,
+    pub window_height: f32,
+    pub list_columns: Vec<ListColumnConfig>,
+    pub folder_list_columns: HashMap<PathBuf, Vec<ListColumnConfig>>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            color_scheme: ColorScheme::System,
+            default_view: ViewKind::Grid,
+            grid_zoom_level: 2,
+            list_zoom_level: 1,
+            sort_by: SortBy::Name,
+            sort_descending: false,
+            folders_first: true,
+            show_hidden: false,
+            click_policy: ClickPolicy::Double,
+            date_format: DateFormat::Simple,
+            confirm_delete_permanently: true,
+            show_delete_permanently: true,
+            always_use_location_entry: false,
+            recursive_search: true,
+            show_image_thumbnails: true,
+            sidebar_visible: true,
+            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            window_width: 980.0,
+            window_height: 620.0,
+            list_columns: default_list_columns(),
+            folder_list_columns: HashMap::new(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        let path = config_dir().join("settings.json");
+        let Ok(raw) = fs::read_to_string(&path) else {
+            return Self::default();
+        };
+        let mut settings: Self = serde_json::from_str(&raw).unwrap_or_default();
+        settings.sidebar_width = settings
+            .sidebar_width
+            .clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
+        normalize_list_columns(&mut settings.list_columns);
+        for cols in settings.folder_list_columns.values_mut() {
+            normalize_list_columns(cols);
+        }
+        settings
+    }
+
+    pub fn columns_for_dir(&self, dir: Option<&Path>) -> &[ListColumnConfig] {
+        if let Some(d) = dir
+            && let Some(custom) = self.folder_list_columns.get(d)
+        {
+            return custom;
+        }
+        &self.list_columns
+    }
+
+    pub fn save(&self) {
+        let dir = config_dir();
+        if fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(dir.join("settings.json"), json);
+        }
+    }
+
+    pub fn grid_icon_px(&self) -> f32 {
+        match self.grid_zoom_level {
+            0 => 40.0,
+            1 => 52.0,
+            2 => 64.0,
+            3 => 84.0,
+            _ => 108.0,
+        }
+    }
+
+    pub fn grid_cell_width(&self) -> f32 {
+        match self.grid_zoom_level {
+            0 => 100.0,
+            1 => 116.0,
+            2 => 134.0,
+            3 => 154.0,
+            _ => 176.0,
+        }
+    }
+
+    pub fn list_row_height(&self) -> f32 {
+        match self.list_zoom_level {
+            0 => 30.0,
+            1 => 36.0,
+            _ => 44.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Bookmark {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UserDataStore {
+    pub bookmarks: Vec<Bookmark>,
+    pub starred: HashSet<PathBuf>,
+    pub recent: Vec<PathBuf>,
+}
+
+impl UserDataStore {
+    pub fn load() -> Self {
+        let path = config_dir().join("user_data.json");
+        let Ok(raw) = fs::read_to_string(&path) else {
+            return Self::default();
+        };
+        serde_json::from_str(&raw).unwrap_or_default()
+    }
+
+    pub fn save(&self) {
+        let dir = config_dir();
+        if fs::create_dir_all(&dir).is_err() {
+            return;
+        }
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = fs::write(dir.join("user_data.json"), json);
+        }
+    }
+
+    pub fn toggle_star(&mut self, path: &PathBuf) -> bool {
+        let added = if self.starred.contains(path) {
+            self.starred.remove(path);
+            false
+        } else {
+            self.starred.insert(path.clone());
+            true
+        };
+        self.save();
+        added
+    }
+
+    pub fn add_bookmark(&mut self, path: PathBuf) -> bool {
+        if self.bookmarks.iter().any(|b| b.path == path) {
+            return false;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+        self.bookmarks.push(Bookmark { name, path });
+        self.save();
+        true
+    }
+
+    pub fn remove_bookmark(&mut self, path: &PathBuf) {
+        self.bookmarks.retain(|b| &b.path != path);
+        self.save();
+    }
+
+    pub fn rename_bookmark(&mut self, path: &PathBuf, new_name: &str) {
+        let trimmed = new_name.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if let Some(bm) = self.bookmarks.iter_mut().find(|b| &b.path == path) {
+            bm.name = trimmed.to_string();
+            self.save();
+        }
+    }
+
+    pub fn record_recent(&mut self, path: PathBuf) {
+        self.recent.retain(|p| p != &path);
+        self.recent.insert(0, path);
+        self.recent.truncate(100);
+        self.save();
+    }
+}
+
+pub fn config_dir() -> PathBuf {
+    if let Some(proj) = ProjectDirs::from("org", "gnome", "files-gpui") {
+        proj.config_dir().to_path_buf()
+    } else {
+        home_dir().join(".config").join("files-gpui")
+    }
+}
+
+pub fn cache_dir() -> PathBuf {
+    if let Some(proj) = ProjectDirs::from("org", "gnome", "files-gpui") {
+        proj.cache_dir().to_path_buf()
+    } else {
+        home_dir().join(".cache").join("files-gpui")
+    }
+}
+
+pub fn home_dir() -> PathBuf {
+    UserDirs::new()
+        .map(|u| u.home_dir().to_path_buf())
+        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+pub struct StandardDirs {
+    pub home: PathBuf,
+    pub desktop: Option<PathBuf>,
+    pub documents: Option<PathBuf>,
+    pub downloads: Option<PathBuf>,
+    pub music: Option<PathBuf>,
+    pub pictures: Option<PathBuf>,
+    pub videos: Option<PathBuf>,
+}
+
+pub fn standard_dirs() -> StandardDirs {
+    let ud = UserDirs::new();
+    let home = home_dir();
+    let check = |p: Option<&std::path::Path>, fallback: &str| -> Option<PathBuf> {
+        p.map(PathBuf::from)
+            .filter(|d| d.exists())
+            .or_else(|| {
+                let fb = home.join(fallback);
+                fb.exists().then_some(fb)
+            })
+    };
+    StandardDirs {
+        desktop: check(ud.as_ref().and_then(|u| u.desktop_dir()), "Desktop"),
+        documents: check(ud.as_ref().and_then(|u| u.document_dir()), "Documents"),
+        downloads: check(ud.as_ref().and_then(|u| u.download_dir()), "Downloads"),
+        music: check(ud.as_ref().and_then(|u| u.audio_dir()), "Music"),
+        pictures: check(ud.as_ref().and_then(|u| u.picture_dir()), "Pictures"),
+        videos: check(ud.as_ref().and_then(|u| u.video_dir()), "Videos"),
+        home,
+    }
+}

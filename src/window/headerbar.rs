@@ -1,0 +1,783 @@
+use std::path::PathBuf;
+
+use gpui::{
+    AnyElement, Context, CursorStyle, Decorations, MouseButton, ResizeEdge, Tiling, Window,
+    WindowButton, div, prelude::*, px, svg,
+};
+
+use crate::app_state::{AppState, notify_all_windows_settings};
+use crate::config::{ViewKind, home_dir};
+use crate::fs_model::{PlaceKind, format_size};
+use crate::i18n::tr;
+
+use super::{DraggedFiles, FilesWindow};
+use super::dialogs::{ConfirmKind, ModalDialog};
+
+impl FilesWindow {
+    fn render_window_control_buttons(
+        &self,
+        buttons: &[Option<WindowButton>],
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let controls = window.window_controls();
+        let is_maximized = window.is_maximized();
+        let theme = &self.theme;
+        let win_btn = |id: &'static str, icon_path: &'static str| {
+            div()
+                .id(id)
+                .occlude()
+                .h(px(28.0))
+                .w(px(28.0))
+                .rounded_md()
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .justify_center()
+                .hover(|s| s.bg(theme.hover_bg))
+                .child(svg().path(icon_path).size(px(14.0)).text_color(theme.text))
+        };
+        let mut out = Vec::new();
+        for btn in buttons.iter().flatten() {
+            match btn {
+                WindowButton::Minimize => {
+                    if !controls.minimize || !window.is_minimizable() {
+                        continue;
+                    }
+                    out.push(
+                        win_btn("win-ctrl-min", "icons/window-minimize.svg")
+                            .on_click(cx.listener(|_, _, window, _| window.minimize_window()))
+                            .into_any_element(),
+                    );
+                }
+                WindowButton::Maximize => {
+                    if !controls.maximize || !window.is_resizable() {
+                        continue;
+                    }
+                    let icon = if is_maximized {
+                        "icons/window-restore.svg"
+                    } else {
+                        "icons/window-maximize.svg"
+                    };
+                    out.push(
+                        win_btn("win-ctrl-max", icon)
+                            .on_click(cx.listener(|_, _, window, _| window.zoom_window()))
+                            .into_any_element(),
+                    );
+                }
+                WindowButton::Close => {
+                    out.push(
+                        win_btn("win-ctrl-close", "icons/close.svg")
+                            .on_click(cx.listener(|_, _, window, _| window.remove_window()))
+                            .into_any_element(),
+                    );
+                }
+            }
+        }
+        out
+    }
+
+    pub(super) fn render_resize_handles(&self, tiling: Tiling) -> Vec<AnyElement> {
+        let edge_size = px(4.0);
+        let corner_size = px(8.0);
+        let make_handle = |id: &'static str, edge: ResizeEdge, cursor: CursorStyle| {
+            div()
+                .id(id)
+                .occlude()
+                .absolute()
+                .cursor(cursor)
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    cx.stop_propagation();
+                    window.start_window_resize(edge);
+                })
+        };
+        let mut handles = Vec::new();
+        if !tiling.top {
+            handles.push(
+                make_handle("win-resize-t", ResizeEdge::Top, CursorStyle::ResizeUpDown)
+                    .top_0()
+                    .left(corner_size)
+                    .right(corner_size)
+                    .h(edge_size)
+                    .into_any_element(),
+            );
+        }
+        if !tiling.bottom {
+            handles.push(
+                make_handle("win-resize-b", ResizeEdge::Bottom, CursorStyle::ResizeUpDown)
+                    .bottom_0()
+                    .left(corner_size)
+                    .right(corner_size)
+                    .h(edge_size)
+                    .into_any_element(),
+            );
+        }
+        if !tiling.left {
+            handles.push(
+                make_handle("win-resize-l", ResizeEdge::Left, CursorStyle::ResizeLeftRight)
+                    .left_0()
+                    .top(corner_size)
+                    .bottom(corner_size)
+                    .w(edge_size)
+                    .into_any_element(),
+            );
+        }
+        if !tiling.right {
+            handles.push(
+                make_handle("win-resize-r", ResizeEdge::Right, CursorStyle::ResizeLeftRight)
+                    .right_0()
+                    .top(corner_size)
+                    .bottom(corner_size)
+                    .w(edge_size)
+                    .into_any_element(),
+            );
+        }
+        handles
+    }
+
+    pub(super) fn render_headerbar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = &self.theme;
+        let can_back = !self.active().back_stack.is_empty();
+        let can_forward = !self.active().forward_stack.is_empty();
+        let active_view = self.active().effective_view(&cx.global::<AppState>().settings);
+        let search_open = self.active().search_open;
+        let decorations = window.window_decorations();
+        let button_layout = if matches!(decorations, Decorations::Client { .. })
+            && !window.is_fullscreen()
+        {
+            cx.button_layout()
+        } else {
+            None
+        };
+        let mac_left_pad = if !self.sidebar_visible && !window.is_fullscreen() {
+            px(78.0)
+        } else {
+            px(10.0)
+        };
+
+        let hdr_btn_size = px(32.0);
+        let hdr_icon_size = px(20.0);
+        let toggle_btn_w = px(30.0);
+        let toggle_btn_h = px(28.0);
+        let toggle_icon_size = px(18.0);
+
+        let icon_btn = |id: &'static str, icon: &'static str, active: bool, enabled: bool| {
+            div()
+                .id(id)
+                .occlude()
+                .w(hdr_btn_size)
+                .h(hdr_btn_size)
+                .rounded_md()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(theme.hover_bg)))
+                .when(active, |d| d.bg(theme.active_bg))
+                .child(svg().path(icon).size(hdr_icon_size).text_color(if enabled {
+                    theme.text
+                } else {
+                    theme.text_muted.opacity(0.45)
+                }))
+        };
+
+        let path_widget = if self.location_editing {
+            div()
+                .flex_1()
+                .min_w_0()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(self.location_input.clone())
+                .into_any_element()
+        } else {
+            self.render_pathbar(cx).into_any_element()
+        };
+
+        let mut bar = div()
+            .id("headerbar")
+            .h(px(46.0))
+            .pl(mac_left_pad)
+            .pr_2p5()
+            .bg(theme.headerbar_bg)
+            .border_b_1()
+            .border_color(theme.border)
+            .flex()
+            .items_center()
+            .gap_2()
+            .on_mouse_down(MouseButton::Left, |event, window, _| {
+                if event.click_count >= 2 {
+                    window.zoom_window();
+                } else {
+                    window.start_window_move();
+                }
+            });
+
+        if let Some(ref layout) = button_layout
+            && !layout.left.is_empty()
+        {
+            bar = bar.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .children(self.render_window_control_buttons(&layout.left, window, cx)),
+            );
+        }
+
+        bar = bar
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        icon_btn("btn-sidebar", "icons/sidebar.svg", false, true)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.sidebar_visible = !this.sidebar_visible;
+                                cx.global_mut::<AppState>().settings.sidebar_visible =
+                                    this.sidebar_visible;
+                                notify_all_windows_settings(cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        icon_btn("btn-back", "icons/back.svg", false, can_back)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
+                    )
+                    .child(
+                        icon_btn("btn-forward", "icons/forward.svg", false, can_forward)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| this.go_forward(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_1p5()
+                    .child(path_widget)
+                    .child(
+                        icon_btn("btn-search", "icons/search.svg", search_open, true)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_search(window, cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .rounded_md()
+                            .bg(theme.text.opacity(0.06))
+                            .p(px(2.0))
+                            .flex()
+                            .items_center()
+                            .child(
+                                div()
+                                    .id("btn-view-grid")
+                                    .occlude()
+                                    .cursor_pointer()
+                                    .w(toggle_btn_w)
+                                    .h(toggle_btn_h)
+                                    .rounded(px(4.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .when(active_view == ViewKind::Grid, |d| {
+                                        d.bg(theme.elevated_bg).shadow_sm()
+                                    })
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_mut().view_override = Some(ViewKind::Grid);
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        svg()
+                                            .path("icons/view-grid.svg")
+                                            .size(toggle_icon_size)
+                                            .text_color(theme.text),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("btn-view-list")
+                                    .occlude()
+                                    .cursor_pointer()
+                                    .w(toggle_btn_w)
+                                    .h(toggle_btn_h)
+                                    .rounded(px(4.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .when(active_view == ViewKind::List, |d| {
+                                        d.bg(theme.elevated_bg).shadow_sm()
+                                    })
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.active_mut().view_override = Some(ViewKind::List);
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        svg()
+                                            .path("icons/view-list.svg")
+                                            .size(toggle_icon_size)
+                                            .text_color(theme.text),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        icon_btn("btn-sort-menu", "icons/chevron-down.svg", false, true)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                                let anchor_x = (event.position().x + px(14.0))
+                                    .min(window.viewport_size().width - px(10.0));
+                                this.open_sort_menu(gpui::point(anchor_x, px(46.0)), window, cx);
+                            })),
+                    )
+                    .child(
+                        icon_btn("btn-new-tab", "icons/tab-new.svg", false, true)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let place = this.active().place.clone();
+                                this.open_new_tab(place, cx);
+                            })),
+                    )
+                    .child(
+                        icon_btn("btn-main-menu", "icons/menu.svg", false, true)
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _event: &gpui::ClickEvent, window, cx| {
+                                let anchor_x = window.viewport_size().width - px(10.0);
+                                this.open_main_menu(gpui::point(anchor_x, px(46.0)), window, cx);
+                            })),
+                    ),
+            );
+
+        if let Some(ref layout) = button_layout
+            && !layout.right.is_empty()
+        {
+            bar = bar.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .children(self.render_window_control_buttons(&layout.right, window, cx)),
+            );
+        }
+
+        bar
+    }
+
+    fn render_pathbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        let place = self.active().place.clone();
+        let home = home_dir();
+
+        let segments: Vec<(String, PlaceKind, &'static str)> = match &place {
+            PlaceKind::Recent => vec![(
+                tr("Recent").to_string(),
+                PlaceKind::Recent,
+                "icons/recent.svg",
+            )],
+            PlaceKind::Starred => vec![(
+                tr("Starred").to_string(),
+                PlaceKind::Starred,
+                "icons/star-filled.svg",
+            )],
+            PlaceKind::Trash => vec![(
+                tr("Trash").to_string(),
+                PlaceKind::Trash,
+                "icons/trash.svg",
+            )],
+            PlaceKind::Directory(path) => {
+                let mut segs = Vec::new();
+                if let Ok(rel) = path.strip_prefix(&home) {
+                    segs.push((
+                        tr("Home").to_string(),
+                        PlaceKind::Directory(home.clone()),
+                        "icons/home.svg",
+                    ));
+                    let mut cur = home.clone();
+                    for comp in rel.components() {
+                        cur = cur.join(comp.as_os_str());
+                        segs.push((
+                            comp.as_os_str().to_string_lossy().into_owned(),
+                            PlaceKind::Directory(cur.clone()),
+                            "icons/folder.svg",
+                        ));
+                    }
+                } else {
+                    let mut cur = PathBuf::new();
+                    for comp in path.components() {
+                        cur.push(comp.as_os_str());
+                        let label = match comp {
+                            std::path::Component::RootDir => "/".to_string(),
+                            _ => comp.as_os_str().to_string_lossy().into_owned(),
+                        };
+                        segs.push((label, PlaceKind::Directory(cur.clone()), "icons/drive.svg"));
+                    }
+                }
+                segs
+            }
+        };
+
+        let pathbar_h = px(32.0);
+        let seg_count = segments.len();
+        div()
+            .id("pathbar")
+            .flex_1()
+            .min_w_0()
+            .h(pathbar_h)
+            .px_2()
+            .rounded_md()
+            .bg(theme.text.opacity(0.055))
+            .border_1()
+            .border_color(theme.subtle_border)
+            .flex()
+            .items_center()
+            .gap_1()
+            .overflow_hidden()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                if event.click_count() >= 2 {
+                    this.location_editing = true;
+                    this.sync_location_input_text(cx);
+                    this.location_input.update(cx, |inp, cx| {
+                        inp.select_all(cx);
+                        inp.focus_handle.focus(window, cx);
+                    });
+                    cx.notify();
+                }
+            }))
+            .children(segments.into_iter().enumerate().map(|(i, (label, target, icon))| {
+                let is_last = i + 1 == seg_count;
+                let drop_dir = match &target {
+                    PlaceKind::Directory(d) if !is_last => Some(d.clone()),
+                    _ => None,
+                };
+                let target_ctx = target.clone();
+                let seg_accent = theme.accent;
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .when(i > 0, |d| {
+                        d.child(
+                            svg()
+                                .path("icons/chevron-right.svg")
+                                .size(px(11.0))
+                                .text_color(theme.text_muted),
+                        )
+                    })
+                    .child(
+                        div()
+                            .id(("path-seg", i))
+                            .cursor_pointer()
+                            .px_1p5()
+                            .py(px(3.0))
+                            .rounded_sm()
+                            .border_1()
+                            .border_color(gpui::transparent_black())
+                            .hover(|s| s.bg(theme.hover_bg))
+                            .flex()
+                            .items_center()
+                            .gap_1p5()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.focus_handle.focus(window, cx);
+                                    this.open_pathbar_menu(
+                                        target_ctx.clone(),
+                                        is_last,
+                                        event.position,
+                                        window,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.navigate_to(target.clone(), cx);
+                            }))
+                            .when_some(drop_dir, |d, dir| {
+                                let dir_check = dir.clone();
+                                let dir_exec = dir;
+                                d.can_drop(move |any, _, _| {
+                                    any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
+                                        dragged
+                                            .paths
+                                            .iter()
+                                            .all(|p| p != &dir_check && !dir_check.starts_with(p))
+                                    })
+                                })
+                                .drag_over::<DraggedFiles>(move |style, _, _, _| {
+                                    style.bg(seg_accent.opacity(0.20)).border_color(seg_accent)
+                                })
+                                .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
+                                    this.drop_paths_onto_folder(
+                                        dragged.paths.clone(),
+                                        dir_exec.clone(),
+                                        cx,
+                                    );
+                                }))
+                            })
+                            .when(i == 0, |d| {
+                                d.child(svg().path(icon).size(px(13.0)).text_color(if is_last {
+                                    theme.text
+                                } else {
+                                    theme.text_secondary
+                                }))
+                            })
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(if is_last {
+                                        gpui::FontWeight::SEMIBOLD
+                                    } else {
+                                        gpui::FontWeight::NORMAL
+                                    })
+                                    .text_color(if is_last {
+                                        theme.text
+                                    } else {
+                                        theme.text_secondary
+                                    })
+                                    .child(label),
+                            ),
+                    )
+            }))
+    }
+
+    pub(super) fn render_tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        div()
+            .h(px(32.0))
+            .px_2()
+            .bg(theme.headerbar_bg)
+            .border_b_1()
+            .border_color(theme.border)
+            .flex()
+            .items_center()
+            .gap_1()
+            .children(self.tabs.iter().enumerate().map(|(i, tab)| {
+                let active = i == self.active_tab;
+                div()
+                    .id(("tab-item", i))
+                    .group("tab-item")
+                    .cursor_pointer()
+                    .flex_1()
+                    .min_w(px(90.0))
+                    .max_w(px(220.0))
+                    .h(px(26.0))
+                    .px_2p5()
+                    .rounded_md()
+                    .bg(if active {
+                        theme.view_bg
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .when(active, |d| d.border_1().border_color(theme.border))
+                    .hover(|s| s.bg(if active { theme.view_bg } else { theme.hover_bg }))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, _, cx| this.switch_tab(i, cx)))
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(if active {
+                                gpui::FontWeight::SEMIBOLD
+                            } else {
+                                gpui::FontWeight::NORMAL
+                            })
+                            .text_color(if active {
+                                theme.text
+                            } else {
+                                theme.text_secondary
+                            })
+                            .truncate()
+                            .child(tab.title()),
+                    )
+                    .child(
+                        div()
+                            .id(("tab-close", i))
+                            .p(px(2.0))
+                            .rounded_sm()
+                            .hover(|s| s.bg(theme.hover_bg))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.close_tab(i, window, cx);
+                            }))
+                            .child(
+                                svg()
+                                    .path("icons/close.svg")
+                                    .size(px(11.0))
+                                    .text_color(theme.text_muted),
+                            ),
+                    )
+            }))
+    }
+
+    pub(super) fn render_search_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        div()
+            .h(px(40.0))
+            .px_3()
+            .bg(theme.headerbar_bg)
+            .border_b_1()
+            .border_color(theme.border)
+            .flex()
+            .items_center()
+            .gap_2()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                svg()
+                    .path("icons/search.svg")
+                    .size(px(14.0))
+                    .text_color(theme.text_muted),
+            )
+            .child(div().flex_1().child(self.search_input.clone()))
+            .child(
+                div()
+                    .id("btn-close-search")
+                    .cursor_pointer()
+                    .p_1()
+                    .rounded_md()
+                    .hover(|s| s.bg(theme.hover_bg))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.close_search(window, cx);
+                    }))
+                    .child(
+                        svg()
+                            .path("icons/close.svg")
+                            .size(px(14.0))
+                            .text_color(theme.text_secondary),
+                    ),
+            )
+    }
+
+    pub(super) fn render_trash_banner(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        let has_items = !self.active().visible_entries.is_empty();
+        let has_sel = !self.active().selected_paths.is_empty();
+        div()
+            .h(px(40.0))
+            .px_4()
+            .bg(theme.card_bg)
+            .border_b_1()
+            .border_color(theme.border)
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_secondary)
+                    .child(tr("Items in Trash can be restored or permanently deleted.")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .when(has_sel, |d| {
+                        d.child(
+                            div()
+                                .id("btn-restore-trash")
+                                .cursor_pointer()
+                                .px_2p5()
+                                .py(px(4.0))
+                                .rounded_md()
+                                .bg(theme.elevated_bg)
+                                .border_1()
+                                .border_color(theme.border)
+                                .hover(|s| s.bg(theme.hover_bg))
+                                .text_xs()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.restore_selected_from_trash(cx);
+                                }))
+                                .child(tr("Restore")),
+                        )
+                    })
+                    .when(has_items, |d| {
+                        d.child(
+                            div()
+                                .id("btn-empty-trash")
+                                .cursor_pointer()
+                                .px_2p5()
+                                .py(px(4.0))
+                                .rounded_md()
+                                .bg(theme.danger)
+                                .text_color(gpui::white())
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.modal =
+                                        Some(ModalDialog::Confirm(ConfirmKind::EmptyTrash));
+                                    cx.notify();
+                                }))
+                                .child(tr("Empty Trash…")),
+                        )
+                    }),
+            )
+    }
+
+    pub(super) fn render_status_bar(&self, _cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &self.theme;
+        let tab = self.active();
+        let total = tab.visible_entries.len();
+        let selected = tab.selected_entries();
+
+        let text = if selected.is_empty() {
+            if tab.loading {
+                tr("Loading…").to_string()
+            } else {
+                format!("{} {}", total, tr("items"))
+            }
+        } else if selected.len() == 1 {
+            let e = &selected[0];
+            if e.is_dir {
+                format!("\"{}\" — {}", e.name, tr("Folder"))
+            } else {
+                format!("\"{}\" ({})", e.name, format_size(e.size))
+            }
+        } else {
+            let sum: u64 = selected.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+            format!(
+                "{} {} ({})",
+                selected.len(),
+                tr("selected"),
+                format_size(sum)
+            )
+        };
+
+        div()
+            .absolute()
+            .bottom_2()
+            .right_3()
+            .px_2p5()
+            .py(px(3.0))
+            .rounded_md()
+            .bg(theme.headerbar_bg.opacity(0.92))
+            .border_1()
+            .border_color(theme.border)
+            .text_xs()
+            .text_color(theme.text_secondary)
+            .child(text)
+    }
+}

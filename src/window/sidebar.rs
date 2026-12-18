@@ -1,0 +1,479 @@
+use std::path::PathBuf;
+
+use gpui::{Context, CursorStyle, MouseButton, MouseDownEvent, Window, div, prelude::*, px, svg};
+
+use crate::app_state::{AppState, notify_all_windows_user_data};
+use crate::config::standard_dirs;
+use crate::fs_model::{PlaceKind, format_size};
+use crate::fs_ops::is_protected_system_path;
+use crate::i18n::tr;
+
+use super::{DraggedFiles, FilesWindow, SidebarMenuState, SidebarResizeState};
+
+impl FilesWindow {
+    pub(super) fn render_sidebar(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = &self.theme;
+        let dirs = standard_dirs();
+        let active_place = &self.active().place;
+        let bookmarks = cx.global::<AppState>().user_data.bookmarks.clone();
+        let top_pad = if !window.is_fullscreen() {
+            px(44.0)
+        } else {
+            px(12.0)
+        };
+
+        let mut places: Vec<(&'static str, String, PlaceKind)> = vec![
+            ("icons/recent.svg", tr("Recent").to_string(), PlaceKind::Recent),
+            ("icons/star-filled.svg", tr("Starred").to_string(), PlaceKind::Starred),
+            (
+                "icons/home.svg",
+                tr("Home").to_string(),
+                PlaceKind::Directory(dirs.home.clone()),
+            ),
+        ];
+
+        for (icon, label, opt_path) in [
+            ("icons/folder-desktop.svg", tr("Desktop"), dirs.desktop),
+            ("icons/folder-documents.svg", tr("Documents"), dirs.documents),
+            ("icons/folder-download.svg", tr("Downloads"), dirs.downloads),
+            ("icons/folder-pictures.svg", tr("Pictures"), dirs.pictures),
+            ("icons/folder-music.svg", tr("Music"), dirs.music),
+            ("icons/folder-videos.svg", tr("Videos"), dirs.videos),
+        ] {
+            if let Some(p) = opt_path {
+                places.push((icon, label.to_string(), PlaceKind::Directory(p)));
+            }
+        }
+        places.push(("icons/trash.svg", tr("Trash").to_string(), PlaceKind::Trash));
+
+        let place_row = |id_prefix: &'static str,
+                         idx: usize,
+                         icon: &'static str,
+                         label: String,
+                         target: PlaceKind,
+                         removable_bookmark: Option<PathBuf>,
+                         cx: &mut Context<Self>| {
+            let selected = active_place == &target;
+            let row_bg = if selected {
+                theme.active_bg
+            } else {
+                gpui::transparent_black()
+            };
+            let icon_color = if selected {
+                theme.text
+            } else {
+                theme.text.opacity(0.82)
+            };
+            let target_click = target.clone();
+            let target_mid = target.clone();
+            let target_ctx = target.clone();
+            let target_drop = target.clone();
+            let is_bm = removable_bookmark.is_some();
+            let bm_label = is_bm.then(|| label.clone());
+            let drop_tint = if matches!(target, PlaceKind::Trash) {
+                theme.danger.opacity(0.18)
+            } else {
+                theme.accent.opacity(0.20)
+            };
+            let drop_border = if matches!(target, PlaceKind::Trash) {
+                theme.danger
+            } else {
+                theme.accent
+            };
+            let drop_supported = matches!(target, PlaceKind::Directory(_) | PlaceKind::Trash);
+
+            div()
+                .id((id_prefix, idx))
+                .group("sidebar-row")
+                .cursor_pointer()
+                .mx_2()
+                .px_2p5()
+                .py(px(6.0))
+                .rounded_md()
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .bg(row_bg)
+                .hover(|s| s.bg(theme.hover_bg))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_new_tab(target_mid.clone(), cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.focus_handle.focus(window, cx);
+                        this.open_sidebar_menu(
+                            SidebarMenuState {
+                                position: event.position,
+                                place: target_ctx.clone(),
+                                is_bookmark: is_bm,
+                                is_volume: false,
+                                bookmark_name: bm_label.clone(),
+                            },
+                            window,
+                            cx,
+                        );
+                    }),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.focus_handle.focus(window, cx);
+                    this.navigate_to(target_click.clone(), cx);
+                }))
+                .when(drop_supported, |d| {
+                    let drop_check = target_drop.clone();
+                    let drop_exec = target_drop.clone();
+                    d.can_drop(move |any, _, _| {
+                        any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
+                            match &drop_check {
+                                PlaceKind::Directory(dir) => dragged
+                                    .paths
+                                    .iter()
+                                    .all(|p| p != dir && !dir.starts_with(p)),
+                                PlaceKind::Trash => {
+                                    !dragged.paths.is_empty()
+                                        && dragged.paths.iter().all(|p| !is_protected_system_path(p))
+                                }
+                                _ => false,
+                            }
+                        })
+                    })
+                    .drag_over::<DraggedFiles>(move |style, _, _, _| {
+                        style.bg(drop_tint).border_color(drop_border)
+                    })
+                    .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
+                        match &drop_exec {
+                            PlaceKind::Directory(dir) => {
+                                this.drop_paths_onto_folder(dragged.paths.clone(), dir.clone(), cx);
+                            }
+                            PlaceKind::Trash => {
+                                this.drop_paths_to_trash(dragged.paths.clone(), cx);
+                            }
+                            _ => {}
+                        }
+                    }))
+                })
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2p5()
+                        .min_w_0()
+                        .child(svg().path(icon).size(px(15.0)).flex_shrink_0().text_color(icon_color))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(if selected {
+                                    gpui::FontWeight::SEMIBOLD
+                                } else {
+                                    gpui::FontWeight::NORMAL
+                                })
+                                .text_color(if selected {
+                                    theme.text
+                                } else {
+                                    theme.text.opacity(0.88)
+                                })
+                                .truncate()
+                                .child(label),
+                        ),
+                )
+                .when_some(removable_bookmark, |d, bm_path| {
+                    d.child(
+                        div()
+                            .id(("rm-bm", idx))
+                            .opacity(0.0)
+                            .group_hover("sidebar-row", |s| s.opacity(0.75))
+                            .hover(|s| s.opacity(1.0))
+                            .p(px(2.0))
+                            .rounded_sm()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.global_mut::<AppState>()
+                                    .user_data
+                                    .remove_bookmark(&bm_path);
+                                notify_all_windows_user_data(cx);
+                            }))
+                            .child(
+                                svg()
+                                    .path("icons/close.svg")
+                                    .size(px(11.0))
+                                    .text_color(theme.text_muted),
+                            ),
+                    )
+                })
+        };
+
+        let sidebar_width = self.effective_sidebar_width(window);
+        let resizing = self.sidebar_resizing.is_some();
+
+        div()
+            .w(px(sidebar_width))
+            .flex_shrink_0()
+            .h_full()
+            .relative()
+            .bg(theme.sidebar_bg)
+            .border_r_1()
+            .border_color(if resizing { theme.accent } else { theme.border })
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .pt(top_pad)
+                    .px_3p5()
+                    .pb_2()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .on_mouse_down(MouseButton::Left, |event, window, _| {
+                        if event.click_count >= 2 {
+                            window.zoom_window();
+                        } else {
+                            window.start_window_move();
+                        }
+                    })
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(theme.text)
+                            .child(tr("Files")),
+                    ),
+            )
+            .child(
+                div()
+                    .id("sidebar-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .pb_3()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .children(
+                        places
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, (icon, label, target))| {
+                                place_row("sb-place", i, icon, label, target, None, cx)
+                            }),
+                    )
+                    .when(!bookmarks.is_empty(), |d| {
+                        d.child(div().mx_3().my_1p5().h(px(1.0)).bg(theme.subtle_border))
+                            .child(
+                                div()
+                                    .mt_1()
+                                    .mb_1()
+                                    .px_4()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_muted)
+                                    .child(tr("Bookmarks")),
+                            )
+                            .children(bookmarks.into_iter().enumerate().map(|(i, bm)| {
+                                let target = PlaceKind::Directory(bm.path.clone());
+                                place_row(
+                                    "sb-bm",
+                                    i,
+                                    "icons/bookmark.svg",
+                                    bm.name,
+                                    target,
+                                    Some(bm.path),
+                                    cx,
+                                )
+                            }))
+                    })
+                    .when(!self.volumes.is_empty(), |d| {
+                        d.child(div().mx_3().my_1p5().h(px(1.0)).bg(theme.subtle_border))
+                            .child(
+                                div()
+                                    .mt_1()
+                                    .mb_1()
+                                    .px_4()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text_muted)
+                                    .child(tr("Locations")),
+                            )
+                        .children(self.volumes.iter().enumerate().map(|(i, vol)| {
+                            let target = PlaceKind::Directory(vol.mount_point.clone());
+                            let selected = active_place == &target;
+                            let used = vol.total_bytes.saturating_sub(vol.available_bytes);
+                            let ratio = if vol.total_bytes > 0 {
+                                (used as f32 / vol.total_bytes as f32).clamp(0.0, 1.0)
+                            } else {
+                                0.0
+                            };
+                            let vol_name = vol.name.clone();
+                            let free_label =
+                                format!("{} {}", format_size(vol.available_bytes), tr("free"));
+
+                            let target_mid = target.clone();
+                            let target_ctx = target.clone();
+                            let vol_drop_check = vol.mount_point.clone();
+                            let vol_drop_exec = vol.mount_point.clone();
+                            let vol_accent = theme.accent;
+
+                            div()
+                                .id(("sb-vol", i))
+                                .cursor_pointer()
+                                .mx_2()
+                                .px_2p5()
+                                .py(px(6.0))
+                                .rounded_md()
+                                .border_1()
+                                .border_color(gpui::transparent_black())
+                                .bg(if selected {
+                                    theme.active_bg
+                                } else {
+                                    gpui::transparent_black()
+                                })
+                                .hover(|s| s.bg(theme.hover_bg))
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.0))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_mouse_down(
+                                    MouseButton::Middle,
+                                    cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.open_new_tab(target_mid.clone(), cx);
+                                    }),
+                                )
+                                .on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                        cx.stop_propagation();
+                                        this.focus_handle.focus(window, cx);
+                                        this.open_sidebar_menu(
+                                            SidebarMenuState {
+                                                position: event.position,
+                                                place: target_ctx.clone(),
+                                                is_bookmark: false,
+                                                is_volume: true,
+                                                bookmark_name: None,
+                                            },
+                                            window,
+                                            cx,
+                                        );
+                                    }),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.focus_handle.focus(window, cx);
+                                    this.navigate_to(target.clone(), cx);
+                                }))
+                                .can_drop(move |any, _, _| {
+                                    any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
+                                        dragged
+                                            .paths
+                                            .iter()
+                                            .all(|p| p != &vol_drop_check && !vol_drop_check.starts_with(p))
+                                    })
+                                })
+                                .drag_over::<DraggedFiles>(move |style, _, _, _| {
+                                    style.bg(vol_accent.opacity(0.20)).border_color(vol_accent)
+                                })
+                                .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
+                                    this.drop_paths_onto_folder(
+                                        dragged.paths.clone(),
+                                        vol_drop_exec.clone(),
+                                        cx,
+                                    );
+                                }))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_2p5()
+                                                .min_w_0()
+                                                .child(
+                                                    svg()
+                                                        .path("icons/drive.svg")
+                                                        .size(px(15.0))
+                                                        .flex_shrink_0()
+                                                        .text_color(theme.text_secondary),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_sm()
+                                                        .text_color(theme.text_secondary)
+                                                        .truncate()
+                                                        .child(vol_name),
+                                                ),
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .whitespace_nowrap()
+                                                .text_xs()
+                                                .text_color(theme.text_muted)
+                                                .child(free_label),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .h(px(3.0))
+                                        .w_full()
+                                        .rounded_full()
+                                        .bg(theme.text.opacity(0.10))
+                                        .overflow_hidden()
+                                        .child(
+                                            div()
+                                                .h_full()
+                                                .w(gpui::relative(ratio))
+                                                .rounded_full()
+                                                .bg(if ratio > 0.9 {
+                                                    theme.warning
+                                                } else {
+                                                    theme.accent
+                                                }),
+                                        ),
+                                )
+                        }))
+                    }),
+            )
+            .child(
+                div()
+                    .id("sidebar-resize-handle")
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .right_0()
+                    .w(px(6.0))
+                    .cursor(CursorStyle::ResizeLeftRight)
+                    .hover(|s| s.bg(theme.accent.opacity(0.28)))
+                    .when(resizing, |d| d.bg(theme.accent.opacity(0.40)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            if event.click_count >= 2 {
+                                this.reset_sidebar_width(cx);
+                            } else {
+                                this.sidebar_resizing = Some(SidebarResizeState {
+                                    start_x: event.position.x,
+                                    start_width: sidebar_width,
+                                });
+                                cx.notify();
+                            }
+                        }),
+                    ),
+            )
+    }
+}

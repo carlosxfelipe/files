@@ -1,0 +1,954 @@
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use sysinfo::Disks;
+use walkdir::WalkDir;
+
+use crate::config::{DateFormat, SortBy, home_dir};
+use crate::i18n::tr;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaceKind {
+    Recent,
+    Starred,
+    Trash,
+    Directory(PathBuf),
+}
+
+impl PlaceKind {
+    pub fn title(&self) -> String {
+        match self {
+            PlaceKind::Recent => tr("Recent").to_string(),
+            PlaceKind::Starred => tr("Starred").to_string(),
+            PlaceKind::Trash => tr("Trash").to_string(),
+            PlaceKind::Directory(path) => {
+                if path == &home_dir() {
+                    return tr("Home").to_string();
+                }
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|s| !s.is_empty())
+                    .map(ToOwned::to_owned)
+                    .unwrap_or_else(|| {
+                        if path == Path::new("/") {
+                            return tr("File System").to_string();
+                        }
+                        path.to_string_lossy().into_owned()
+                    })
+            }
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn as_path(&self) -> Option<&Path> {
+        match self {
+            PlaceKind::Directory(p) => Some(p.as_path()),
+            PlaceKind::Trash => None,
+            PlaceKind::Recent | PlaceKind::Starred => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileCategory {
+    Folder,
+    Image,
+    Audio,
+    Video,
+    Code,
+    Text,
+    Archive,
+    Pdf,
+    Other,
+}
+
+impl FileCategory {
+    pub fn type_label(self) -> &'static str {
+        match self {
+            FileCategory::Folder => tr("Folder"),
+            FileCategory::Image => tr("Image"),
+            FileCategory::Audio => tr("Audio"),
+            FileCategory::Video => tr("Video"),
+            FileCategory::Code => tr("Source Code"),
+            FileCategory::Text => tr("Text Document"),
+            FileCategory::Archive => tr("Archive"),
+            FileCategory::Pdf => "PDF",
+            FileCategory::Other => tr("File"),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FileEntry {
+    pub name: String,
+    pub path: PathBuf,
+    pub is_dir: bool,
+    #[allow(dead_code)]
+    pub is_symlink: bool,
+    pub is_hidden: bool,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
+    pub accessed: Option<SystemTime>,
+    pub created: Option<SystemTime>,
+    pub owner: String,
+    pub group: String,
+    pub permissions_text: String,
+    pub category: FileCategory,
+    pub is_image_previewable: bool,
+    pub is_starred: bool,
+    pub is_macos_tagged: bool,
+}
+
+fn plist_bytes_have_tags(bytes: &[u8]) -> bool {
+    if bytes.starts_with(b"bplist00") {
+        // Binary plist trailer is the last 32 bytes; minimum valid file is 8 + 32 = 40 bytes.
+        if bytes.len() < 40 {
+            return false;
+        }
+        let trailer = &bytes[bytes.len() - 32..];
+        let offset_int_size = trailer[6] as usize;
+        if !matches!(offset_int_size, 1 | 2 | 4 | 8) {
+            return false;
+        }
+        let num_objects = u64::from_be_bytes(trailer[8..16].try_into().unwrap()) as usize;
+        let top_object = u64::from_be_bytes(trailer[16..24].try_into().unwrap()) as usize;
+        let offset_table_offset = u64::from_be_bytes(trailer[24..32].try_into().unwrap()) as usize;
+        let trailer_start = bytes.len() - 32;
+        if top_object >= num_objects {
+            return false;
+        }
+        let Some(table_bytes) = num_objects.checked_mul(offset_int_size) else {
+            return false;
+        };
+        let Some(table_end) = offset_table_offset.checked_add(table_bytes) else {
+            return false;
+        };
+        if table_end > trailer_start {
+            return false;
+        }
+        let entry_start = offset_table_offset + top_object * offset_int_size;
+        let mut top_offset = 0usize;
+        for &b in &bytes[entry_start..entry_start + offset_int_size] {
+            top_offset = (top_offset << 8) | usize::from(b);
+        }
+        let Some(&marker) = bytes.get(top_offset) else {
+            return false;
+        };
+        // 0xA0..=0xAF encodes an array; 0xA0 is an empty array.
+        return (marker & 0xf0) == 0xa0 && marker != 0xa0;
+    }
+    if bytes.starts_with(b"<?xml") || bytes.starts_with(b"<plist") {
+        return std::str::from_utf8(bytes).is_ok_and(|s| s.contains("<string>"));
+    }
+    !bytes.is_empty()
+}
+
+/// Returns true when `path` has at least one macOS Finder tag (`com.apple.metadata:_kMDItemUserTags`).
+pub fn has_macos_folder_tag(path: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    const ATTR: &std::ffi::CStr = c"com.apple.metadata:_kMDItemUserTags";
+    let mut stack_buf = [0u8; 512];
+    let ret = unsafe {
+        libc::getxattr(
+            c_path.as_ptr(),
+            ATTR.as_ptr(),
+            stack_buf.as_mut_ptr().cast(),
+            stack_buf.len(),
+            0,
+            0,
+        )
+    };
+    if ret >= 0 {
+        return plist_bytes_have_tags(&stack_buf[..ret as usize]);
+    }
+    let err = std::io::Error::last_os_error();
+    if err.raw_os_error() != Some(libc::ERANGE) {
+        return false;
+    }
+    let needed = unsafe {
+        libc::getxattr(
+            c_path.as_ptr(),
+            ATTR.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+        )
+    };
+    if needed <= 0 {
+        return false;
+    }
+    let mut heap_buf = vec![0u8; needed as usize];
+    let ret2 = unsafe {
+        libc::getxattr(
+            c_path.as_ptr(),
+            ATTR.as_ptr(),
+            heap_buf.as_mut_ptr().cast(),
+            heap_buf.len(),
+            0,
+            0,
+        )
+    };
+    if ret2 <= 0 {
+        return false;
+    }
+    plist_bytes_have_tags(&heap_buf[..ret2 as usize])
+}
+
+fn macos_tagged_folders() -> Vec<PathBuf> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::process::Command;
+
+    let Ok(output) = Command::new("/usr/bin/mdfind")
+        .arg("-0")
+        .arg("kMDItemUserTags == '*' && kMDItemContentTypeTree == 'public.folder'")
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    output
+        .stdout
+        .split(|&b| b == 0)
+        .filter(|slice| !slice.is_empty())
+        .map(|slice| PathBuf::from(OsStr::from_bytes(slice)))
+        .collect()
+}
+
+impl FileEntry {
+    pub fn from_path(path: &Path, starred: &HashSet<PathBuf>) -> Option<Self> {
+        let sym_meta = fs::symlink_metadata(path).ok()?;
+        let is_symlink = sym_meta.file_type().is_symlink();
+        let meta = if is_symlink {
+            fs::metadata(path).unwrap_or(sym_meta)
+        } else {
+            sym_meta
+        };
+
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+
+        let is_dir = meta.is_dir();
+        let is_hidden = is_entry_hidden(path, &name);
+        let size = if is_dir { 0 } else { meta.len() };
+        let modified = meta.modified().ok();
+        let accessed = meta.accessed().ok();
+        let created = meta.created().ok();
+        let (owner, group) = format_owner_group(&meta);
+        let permissions_text = format_permissions(&meta);
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        let category = if is_dir {
+            FileCategory::Folder
+        } else {
+            classify_extension(&ext)
+        };
+        let is_image_previewable = !is_dir
+            && size > 0
+            && size <= 20 * 1024 * 1024
+            && matches!(
+                ext.as_str(),
+                "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico"
+            );
+
+        let is_macos_tagged = is_dir && has_macos_folder_tag(path);
+
+        Some(Self {
+            name,
+            path: path.to_path_buf(),
+            is_dir,
+            is_symlink,
+            is_hidden,
+            size,
+            modified,
+            accessed,
+            created,
+            owner,
+            group,
+            permissions_text,
+            category,
+            is_image_previewable,
+            is_starred: starred.contains(path) || is_macos_tagged,
+            is_macos_tagged,
+        })
+    }
+
+    pub fn adwaita_icon_path(&self) -> &'static str {
+        if self.is_dir {
+            let home = home_dir();
+            if self.path == home {
+                return "adwaita/places/user-home.svg";
+            }
+            if self.path.parent() == Some(home.as_path()) {
+                return match self.name.as_str() {
+                    "Desktop" => "adwaita/places/user-desktop.svg",
+                    "Documents" => "adwaita/places/folder-documents.svg",
+                    "Downloads" => "adwaita/places/folder-download.svg",
+                    "Music" => "adwaita/places/folder-music.svg",
+                    "Pictures" => "adwaita/places/folder-pictures.svg",
+                    "Videos" | "Movies" => "adwaita/places/folder-videos.svg",
+                    "Public" => "adwaita/places/folder-publicshare.svg",
+                    "Templates" => "adwaita/places/folder-templates.svg",
+                    "Projects" | "Desenvolvimento" => "adwaita/places/folder-projects.svg",
+                    _ => "adwaita/places/folder.svg",
+                };
+            }
+            return "adwaita/places/folder.svg";
+        }
+
+        let ext = self
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+
+        match ext.as_str() {
+            "html" | "htm" | "xhtml" | "xml" => "adwaita/mimetypes/text-html.svg",
+            "csv" | "xls" | "xlsx" | "ods" | "numbers" => "adwaita/mimetypes/x-office-spreadsheet.svg",
+            "ppt" | "pptx" | "odp" | "key" => "adwaita/mimetypes/x-office-presentation.svg",
+            "pdf" | "doc" | "docx" | "odt" | "rtf" | "epub" | "pages" => {
+                "adwaita/mimetypes/x-office-document.svg"
+            }
+            "ttf" | "otf" | "woff" | "woff2" => "adwaita/mimetypes/font-x-generic.svg",
+            "pem" | "crt" | "cer" | "der" | "p12" | "pfx" => {
+                "adwaita/mimetypes/application-certificate.svg"
+            }
+            "app" | "exe" | "msi" | "appimage" | "deb" | "rpm" => {
+                "adwaita/mimetypes/application-x-executable.svg"
+            }
+            _ => match self.category {
+                FileCategory::Folder => "adwaita/places/folder.svg",
+                FileCategory::Image => "adwaita/mimetypes/image-x-generic.svg",
+                FileCategory::Audio => "adwaita/mimetypes/audio-x-generic.svg",
+                FileCategory::Video => "adwaita/mimetypes/video-x-generic.svg",
+                FileCategory::Code => "adwaita/mimetypes/text-x-script.svg",
+                FileCategory::Text => "adwaita/mimetypes/text-x-generic.svg",
+                FileCategory::Pdf => "adwaita/mimetypes/x-office-document.svg",
+                FileCategory::Archive => "adwaita/mimetypes/package-x-generic.svg",
+                FileCategory::Other => "adwaita/mimetypes/application-x-generic.svg",
+            },
+        }
+    }
+
+    pub fn type_description(&self) -> String {
+        if self.is_dir {
+            return tr("Folder").to_string();
+        }
+        if let Some(ext) = self.path.extension().and_then(|e| e.to_str())
+            && !ext.is_empty()
+        {
+            return format!("{} (.{})", self.category.type_label(), ext.to_ascii_uppercase());
+        }
+        self.category.type_label().to_string()
+    }
+
+    pub fn detailed_type_description(&self) -> String {
+        if self.is_symlink {
+            return format!("{} ({})", self.type_description(), tr("Link"));
+        }
+        self.type_description()
+    }
+}
+
+fn format_owner_group(meta: &fs::Metadata) -> (String, String) {
+    use std::ffi::CStr;
+    use std::os::unix::fs::MetadataExt;
+
+    let uid = meta.uid();
+    let gid = meta.gid();
+    let mut buf = [0i8; 1024];
+
+    let owner = {
+        let mut pwd = std::mem::MaybeUninit::<libc::passwd>::uninit();
+        let mut res = std::ptr::null_mut();
+        let rc = unsafe {
+            libc::getpwuid_r(uid, pwd.as_mut_ptr(), buf.as_mut_ptr(), buf.len(), &mut res)
+        };
+        if rc == 0 && !res.is_null() {
+            let pwd = unsafe { pwd.assume_init() };
+            if !pwd.pw_name.is_null() {
+                unsafe { CStr::from_ptr(pwd.pw_name) }
+                    .to_string_lossy()
+                    .into_owned()
+            } else {
+                uid.to_string()
+            }
+        } else {
+            uid.to_string()
+        }
+    };
+
+    let group = {
+        let mut grp = std::mem::MaybeUninit::<libc::group>::uninit();
+        let mut res = std::ptr::null_mut();
+        let rc = unsafe {
+            libc::getgrgid_r(gid, grp.as_mut_ptr(), buf.as_mut_ptr(), buf.len(), &mut res)
+        };
+        if rc == 0 && !res.is_null() {
+            let grp = unsafe { grp.assume_init() };
+            if !grp.gr_name.is_null() {
+                unsafe { CStr::from_ptr(grp.gr_name) }
+                    .to_string_lossy()
+                    .into_owned()
+            } else {
+                gid.to_string()
+            }
+        } else {
+            gid.to_string()
+        }
+    };
+
+    (owner, group)
+}
+
+fn is_entry_hidden(_path: &Path, name: &str) -> bool {
+    name.starts_with('.')
+}
+
+fn classify_extension(ext: &str) -> FileCategory {
+    match ext {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "tiff" | "avif"
+        | "heic" => FileCategory::Image,
+        "mp3" | "flac" | "wav" | "ogg" | "m4a" | "aac" | "opus" | "wma" => FileCategory::Audio,
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "flv" => FileCategory::Video,
+        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "c" | "h" | "cpp" | "hpp" | "go" | "java"
+        | "rb" | "php" | "sh" | "zsh" | "bash" | "css" | "html" | "xml" | "json" | "yaml"
+        | "yml" | "toml" | "sql" | "swift" | "kt" | "dart" => FileCategory::Code,
+        "txt" | "md" | "markdown" | "rst" | "log" | "csv" | "rtf" | "ini" | "conf" => {
+            FileCategory::Text
+        }
+        "pdf" => FileCategory::Pdf,
+        "zip" | "tar" | "gz" | "xz" | "bz2" | "zst" | "7z" | "rar" | "dmg" | "iso" => {
+            FileCategory::Archive
+        }
+        _ => FileCategory::Other,
+    }
+}
+
+fn format_permissions(meta: &fs::Metadata) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = meta.permissions().mode();
+    let mut s = String::with_capacity(10);
+    s.push(if meta.is_dir() { 'd' } else { '-' });
+    for shift in [6, 3, 0] {
+        let bits = (mode >> shift) & 0o7;
+        s.push(if bits & 4 != 0 { 'r' } else { '-' });
+        s.push(if bits & 2 != 0 { 'w' } else { '-' });
+        s.push(if bits & 1 != 0 { 'x' } else { '-' });
+    }
+    s
+}
+
+pub fn load_place_entries(
+    place: &PlaceKind,
+    starred: &HashSet<PathBuf>,
+    recent_paths: &[PathBuf],
+) -> Result<Vec<FileEntry>, String> {
+    match place {
+        PlaceKind::Directory(dir) => load_directory_entries(dir, starred),
+        PlaceKind::Starred => {
+            let mut entries = Vec::new();
+            let mut seen = HashSet::new();
+            for p in starred {
+                if seen.insert(p.clone())
+                    && let Some(entry) = FileEntry::from_path(p, starred)
+                {
+                    entries.push(entry);
+                }
+            }
+            let trash_dir = trash_files_dir();
+            for p in macos_tagged_folders() {
+                if let Some(ref td) = trash_dir
+                    && p.starts_with(td)
+                {
+                    continue;
+                }
+                if seen.insert(p.clone())
+                    && let Some(entry) = FileEntry::from_path(&p, starred)
+                    && entry.is_dir
+                    && entry.is_macos_tagged
+                {
+                    entries.push(entry);
+                }
+            }
+            Ok(entries)
+        }
+        PlaceKind::Recent => {
+            let mut entries = Vec::new();
+            let mut seen = HashSet::new();
+            for p in recent_paths {
+                if seen.insert(p.clone())
+                    && let Some(entry) = FileEntry::from_path(p, starred)
+                {
+                    entries.push(entry);
+                }
+            }
+            // Also supplement with recently modified files in Home top-level folders
+            if entries.len() < 30 {
+                let home = home_dir();
+                for sub in ["Desktop", "Documents", "Downloads", "Pictures"] {
+                    let dir = home.join(sub);
+                    if let Ok(rd) = fs::read_dir(&dir) {
+                        for item in rd.flatten() {
+                            let p = item.path();
+                            if seen.insert(p.clone())
+                                && let Some(entry) = FileEntry::from_path(&p, starred)
+                                && !entry.is_hidden
+                                && !entry.is_dir
+                            {
+                                entries.push(entry);
+                            }
+                        }
+                    }
+                }
+                entries.sort_by(|a, b| b.modified.cmp(&a.modified));
+                entries.truncate(60);
+            }
+            Ok(entries)
+        }
+        PlaceKind::Trash => load_trash_entries(starred),
+    }
+}
+
+fn load_directory_entries(dir: &Path, starred: &HashSet<PathBuf>) -> Result<Vec<FileEntry>, String> {
+    let rd = fs::read_dir(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
+    let mut out = Vec::new();
+    for item in rd.flatten() {
+        if let Some(entry) = FileEntry::from_path(&item.path(), starred) {
+            out.push(entry);
+        }
+    }
+    Ok(out)
+}
+
+pub fn trash_files_dir() -> Option<PathBuf> {
+    let p = home_dir().join(".Trash");
+    p.exists().then_some(p)
+}
+
+fn load_trash_entries(starred: &HashSet<PathBuf>) -> Result<Vec<FileEntry>, String> {
+    let Some(trash_dir) = trash_files_dir() else {
+        return Ok(Vec::new());
+    };
+    let rd = match fs::read_dir(&trash_dir) {
+        Ok(r) => r,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut out = Vec::new();
+    for item in rd.flatten() {
+        let p = item.path();
+        if let Some(entry) = FileEntry::from_path(&p, starred) {
+            out.push(entry);
+        }
+    }
+    Ok(out)
+}
+
+pub fn search_entries(
+    root: &Path,
+    query: &str,
+    recursive: bool,
+    show_hidden: bool,
+    starred: &HashSet<PathBuf>,
+    cancel: &Arc<AtomicBool>,
+) -> Vec<FileEntry> {
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return Vec::new();
+    }
+
+    let mut results = Vec::new();
+    let max_depth = if recursive { 6 } else { 1 };
+    let walker = WalkDir::new(root)
+        .min_depth(1)
+        .max_depth(max_depth)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            if cancel.load(AtomicOrdering::Relaxed) {
+                return false;
+            }
+            if show_hidden {
+                return true;
+            }
+            !e.file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with('.'))
+        });
+
+    for entry in walker.flatten() {
+        if cancel.load(AtomicOrdering::Relaxed) || results.len() >= 500 {
+            break;
+        }
+        let name = entry.file_name().to_string_lossy();
+        if name.to_ascii_lowercase().contains(&needle)
+            && let Some(fe) = FileEntry::from_path(entry.path(), starred)
+        {
+            results.push(fe);
+        }
+    }
+    results
+}
+
+pub fn sort_and_filter_entries(
+    entries: &[FileEntry],
+    show_hidden: bool,
+    filter_query: Option<&str>,
+    sort_by: SortBy,
+    descending: bool,
+    folders_first: bool,
+) -> Vec<FileEntry> {
+    let needle = filter_query
+        .map(|q| q.trim().to_ascii_lowercase())
+        .filter(|q| !q.is_empty());
+
+    let mut out: Vec<FileEntry> = entries
+        .iter()
+        .filter(|e| show_hidden || !e.is_hidden)
+        .filter(|e| {
+            needle
+                .as_ref()
+                .is_none_or(|q| e.name.to_ascii_lowercase().contains(q))
+        })
+        .cloned()
+        .collect();
+
+    out.sort_by(|a, b| {
+        if folders_first && a.is_dir != b.is_dir {
+            return if a.is_dir {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+        }
+
+        let ord = match sort_by {
+            SortBy::Name => natural_cmp(&a.name, &b.name),
+            SortBy::Size => a.size.cmp(&b.size).then_with(|| natural_cmp(&a.name, &b.name)),
+            SortBy::Type => a
+                .type_description()
+                .to_ascii_lowercase()
+                .cmp(&b.type_description().to_ascii_lowercase())
+                .then_with(|| natural_cmp(&a.name, &b.name)),
+            SortBy::Modified => a
+                .modified
+                .cmp(&b.modified)
+                .then_with(|| natural_cmp(&a.name, &b.name)),
+        };
+        if descending { ord.reverse() } else { ord }
+    });
+
+    out
+}
+
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let mut ai = a.char_indices().peekable();
+    let mut bi = b.char_indices().peekable();
+
+    while let (Some(&(_, ac)), Some(&(_, bc))) = (ai.peek(), bi.peek()) {
+        if ac.is_ascii_digit() && bc.is_ascii_digit() {
+            let mut anum = String::new();
+            while let Some(&(_, c)) = ai.peek() {
+                if c.is_ascii_digit() {
+                    anum.push(c);
+                    ai.next();
+                } else {
+                    break;
+                }
+            }
+            let mut bnum = String::new();
+            while let Some(&(_, c)) = bi.peek() {
+                if c.is_ascii_digit() {
+                    bnum.push(c);
+                    bi.next();
+                } else {
+                    break;
+                }
+            }
+            let an = anum.trim_start_matches('0');
+            let bn = bnum.trim_start_matches('0');
+            let ord = an.len().cmp(&bn.len()).then_with(|| an.cmp(bn));
+            if ord != Ordering::Equal {
+                return ord;
+            }
+        } else {
+            let al = ac.to_lowercase().next().unwrap_or(ac);
+            let bl = bc.to_lowercase().next().unwrap_or(bc);
+            if al != bl {
+                return al.cmp(&bl);
+            }
+            ai.next();
+            bi.next();
+        }
+    }
+
+    a.len().cmp(&b.len())
+}
+
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    if bytes < 1000 {
+        return format!("{} B", bytes);
+    }
+    let mut val = bytes as f64;
+    let mut idx = 0;
+    while val >= 1000.0 && idx + 1 < UNITS.len() {
+        val /= 1000.0;
+        idx += 1;
+    }
+    if val >= 100.0 {
+        format!("{:.0} {}", val, UNITS[idx])
+    } else {
+        format!("{:.1} {}", val, UNITS[idx])
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SimpleDateTime {
+    year: i32,
+    month: u8, // 1..=12
+    day: u8,   // 1..=31
+    hour: u8,
+    minute: u8,
+}
+
+fn to_local_datetime(unix_secs: i64) -> SimpleDateTime {
+    let t = unix_secs as libc::time_t;
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: `t` and `tm` are valid pointers for `localtime_r`.
+    let ptr = unsafe { libc::localtime_r(&t, tm.as_mut_ptr()) };
+    if !ptr.is_null() {
+        // SAFETY: `localtime_r` initialized `tm`.
+        let tm = unsafe { tm.assume_init() };
+        return SimpleDateTime {
+            year: tm.tm_year + 1900,
+            month: (tm.tm_mon + 1) as u8,
+            day: tm.tm_mday as u8,
+            hour: tm.tm_hour as u8,
+            minute: tm.tm_min as u8,
+        };
+    }
+    // Howard Hinnant's civil-from-days algorithm (UTC fallback)
+    let days = unix_secs.div_euclid(86_400);
+    let secs_of_day = unix_secs.rem_euclid(86_400);
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
+    SimpleDateTime {
+        year,
+        month: m as u8,
+        day: d as u8,
+        hour: (secs_of_day / 3600) as u8,
+        minute: ((secs_of_day % 3600) / 60) as u8,
+    }
+}
+
+pub fn format_timestamp(time: Option<SystemTime>, format: DateFormat) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let Some(t) = time else {
+        return "—".to_string();
+    };
+    let Ok(dur) = t.duration_since(UNIX_EPOCH) else {
+        return "—".to_string();
+    };
+    let dt = to_local_datetime(dur.as_secs() as i64);
+
+    if format == DateFormat::Simple {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or(Duration::ZERO)
+            .as_secs() as i64;
+        let now = to_local_datetime(now_secs);
+        let yday = to_local_datetime(now_secs - 86_400);
+
+        if (dt.year, dt.month, dt.day) == (now.year, now.month, now.day) {
+            return format!("{} {:02}:{:02}", tr("Today"), dt.hour, dt.minute);
+        }
+        if (dt.year, dt.month, dt.day) == (yday.year, yday.month, yday.day) {
+            return format!("{} {:02}:{:02}", tr("Yesterday"), dt.hour, dt.minute);
+        }
+        let mon_name = MONTHS
+            .get((dt.month as usize).saturating_sub(1))
+            .copied()
+            .unwrap_or("Jan");
+        return format!("{:02} {} {}", dt.day, mon_name, dt.year);
+    }
+
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        dt.year, dt.month, dt.day, dt.hour, dt.minute
+    )
+}
+
+#[derive(Debug, Clone)]
+pub struct VolumeInfo {
+    pub name: String,
+    pub mount_point: PathBuf,
+    pub total_bytes: u64,
+    pub available_bytes: u64,
+}
+
+pub fn list_volumes() -> Vec<VolumeInfo> {
+    let disks = Disks::new_with_refreshed_list();
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+
+    for disk in disks.list() {
+        let mp = disk.mount_point().to_path_buf();
+        if !seen.insert(mp.clone()) {
+            continue;
+        }
+
+        let s = mp.to_string_lossy();
+        if s.starts_with("/System/Volumes")
+            || s.starts_with("/private")
+            || s.starts_with("/dev")
+        {
+            continue;
+        }
+
+        let total = disk.total_space();
+        if total == 0 {
+            continue;
+        }
+        let raw_name = disk.name().to_string_lossy().trim().to_string();
+        let name = if mp == Path::new("/") {
+            if raw_name.is_empty() {
+                tr("Computer").to_string()
+            } else {
+                raw_name
+            }
+        } else if !raw_name.is_empty() {
+            raw_name
+        } else {
+            mp.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("Volume")
+                .to_string()
+        };
+
+        out.push(VolumeInfo {
+            name,
+            mount_point: mp,
+            total_bytes: total,
+            available_bytes: disk.available_space(),
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn natural_sorting_orders_numbers_humanly() {
+        assert_eq!(natural_cmp("file2.txt", "file10.txt"), Ordering::Less);
+        assert_eq!(natural_cmp("Alpha", "beta"), Ordering::Less);
+    }
+
+    #[test]
+    fn format_size_formats_units() {
+        assert_eq!(format_size(512), "512 B");
+        assert_eq!(format_size(1500), "1.5 KB");
+        assert_eq!(format_size(2_500_000), "2.5 MB");
+    }
+
+    #[test]
+    fn plist_tag_detection_handles_empty_and_non_empty_arrays() {
+        // Empty binary plist array [] generated by plistlib.dumps([], fmt=FMT_BINARY)
+        let empty_bplist: &[u8] = &[
+            0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0xa0, 0x08, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09,
+        ];
+        assert!(!plist_bytes_have_tags(empty_bplist));
+
+        // Non-empty binary plist ["Red\n6"]
+        let tagged_bplist: &[u8] = &[
+            0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0xa1, 0x01, 0x55, 0x52, 0x65, 0x64,
+            0x0a, 0x36, 0x08, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
+        ];
+        assert!(plist_bytes_have_tags(tagged_bplist));
+
+        assert!(plist_bytes_have_tags(
+            b"<?xml version=\"1.0\"?><plist><array><string>Blue</string></array></plist>"
+        ));
+        assert!(!plist_bytes_have_tags(
+            b"<?xml version=\"1.0\"?><plist><array/></plist>"
+        ));
+        assert!(!plist_bytes_have_tags(b"bplist00"));
+    }
+
+    #[test]
+    fn macos_folder_tag_xattr_marks_folder_as_starred() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt;
+
+        let dir = std::env::temp_dir().join(format!("files_gpui_tag_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        assert!(!has_macos_folder_tag(&dir));
+        let entry_untagged = FileEntry::from_path(&dir, &HashSet::new()).unwrap();
+        assert!(!entry_untagged.is_starred);
+        assert!(!entry_untagged.is_macos_tagged);
+
+        let tagged_bplist: &[u8] = &[
+            0x62, 0x70, 0x6c, 0x69, 0x73, 0x74, 0x30, 0x30, 0xa1, 0x01, 0x55, 0x52, 0x65, 0x64,
+            0x0a, 0x36, 0x08, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10,
+        ];
+        let c_path = CString::new(dir.as_os_str().as_bytes()).unwrap();
+        let rc = unsafe {
+            libc::setxattr(
+                c_path.as_ptr(),
+                c"com.apple.metadata:_kMDItemUserTags".as_ptr(),
+                tagged_bplist.as_ptr().cast(),
+                tagged_bplist.len(),
+                0,
+                0,
+            )
+        };
+        assert_eq!(rc, 0);
+
+        assert!(has_macos_folder_tag(&dir));
+        let entry_tagged = FileEntry::from_path(&dir, &HashSet::new()).unwrap();
+        assert!(entry_tagged.is_starred);
+        assert!(entry_tagged.is_macos_tagged);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

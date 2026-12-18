@@ -1,0 +1,827 @@
+use gpui::{
+    Context, FocusHandle, Focusable, KeyDownEvent, MouseButton, WeakEntity, Window, div, img,
+    prelude::*, px, svg,
+};
+
+use crate::app_state::{
+    AppState, HELP_REPO_URL, activate_and_deminiaturize, notify_all_windows_user_data,
+    spawn_new_window,
+};
+use crate::fs_model::{FileEntry, PlaceKind, format_size, format_timestamp};
+use crate::fs_ops::calculate_folder_stats;
+use crate::i18n::tr;
+use crate::window::FilesWindow;
+
+pub struct ShortcutsWindow {
+    focus_handle: FocusHandle,
+}
+
+impl ShortcutsWindow {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window, cx);
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
+        Self { focus_handle }
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
+        let ks = &event.keystroke;
+        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+            window.remove_window();
+        }
+    }
+}
+
+impl Focusable for ShortcutsWindow {
+    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for ShortcutsWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.global::<AppState>().theme_for(window.appearance());
+        let kbd_bg = theme.text.opacity(0.09);
+
+        let sections: &[(&str, &[(&str, &str)])] = &[
+            (
+                tr("General"),
+                &[
+                    (tr("New Tab"), "⌘T"),
+                    (tr("New Window"), "⌘N"),
+                    (tr("Close Tab"), "⌘W"),
+                    (tr("Toggle Sidebar"), "F9"),
+                    (tr("Preferences"), "⌘,"),
+                    (tr("Keyboard Shortcuts"), "⌘/"),
+                    (tr("Help"), "F1"),
+                ],
+            ),
+            (
+                tr("Navigation"),
+                &[
+                    (tr("Go Back"), "⌘["),
+                    (tr("Go Forward"), "⌘]"),
+                    (tr("Parent Folder"), "⌘↑"),
+                    (tr("Home"), "⌘⇧H"),
+                    (tr("Enter Location"), "⌘L"),
+                    (tr("Search"), "⌘F"),
+                    (tr("Reload"), "⌘R / F5"),
+                ],
+            ),
+            (
+                tr("View"),
+                &[
+                    (tr("Grid View"), "⌘1"),
+                    (tr("List View"), "⌘2"),
+                    (tr("Show Hidden Files"), "⌘H"),
+                    (tr("Zoom In"), "⌘+"),
+                    (tr("Zoom Out"), "⌘-"),
+                    (tr("Reset Zoom"), "⌘0"),
+                ],
+            ),
+            (
+                tr("Editing"),
+                &[
+                    (tr("Undo"), "⌘Z"),
+                    (tr("Redo"), "⇧⌘Z"),
+                    (tr("New Folder"), "⌘⇧N"),
+                    (tr("Rename"), "F2"),
+                    (tr("Copy"), "⌘C"),
+                    (tr("Cut"), "⌘X"),
+                    (tr("Paste"), "⌘V"),
+                    (tr("Duplicate"), "⌘D"),
+                    (tr("Select All"), "⌘A"),
+                    (tr("Move to Trash"), "⌘⌫"),
+                    (tr("Delete Permanently"), "Shift+Delete"),
+                    (tr("Properties"), "⌘I"),
+                ],
+            ),
+        ];
+
+        div()
+            .id("shortcuts-root")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .size_full()
+            .bg(theme.window_bg)
+            .text_color(theme.text)
+            .overflow_y_scroll()
+            .p_5()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .children(sections.iter().map(|(section_title, rows)| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_muted)
+                            .child(*section_title),
+                    )
+                    .child(
+                        div()
+                            .rounded_lg()
+                            .bg(theme.card_bg)
+                            .border_1()
+                            .border_color(theme.border)
+                            .flex()
+                            .flex_col()
+                            .children(rows.iter().enumerate().map(|(idx, (label, shortcut))| {
+                                let mut row = div()
+                                    .px_3()
+                                    .py_2()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .text_sm();
+                                if idx > 0 {
+                                    row = row.border_t_1().border_color(theme.subtle_border);
+                                }
+                                row.child(*label).child(
+                                    div()
+                                        .px_2()
+                                        .py(px(2.0))
+                                        .rounded_md()
+                                        .bg(kbd_bg)
+                                        .text_xs()
+                                        .text_color(theme.text_secondary)
+                                        .child(*shortcut),
+                                )
+                            })),
+                    )
+            }))
+    }
+}
+
+pub struct AboutWindow {
+    focus_handle: FocusHandle,
+}
+
+impl AboutWindow {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window, cx);
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
+        Self { focus_handle }
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
+        let ks = &event.keystroke;
+        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+            window.remove_window();
+        }
+    }
+}
+
+impl Focusable for AboutWindow {
+    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for AboutWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.global::<AppState>().theme_for(window.appearance());
+
+        div()
+            .id("about-root")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .size_full()
+            .bg(theme.window_bg)
+            .text_color(theme.text)
+            .p_6()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .child(img("icons/app.svg").size(px(72.0)))
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .child(tr("Files")),
+            )
+            .child(
+                div()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(theme.accent.opacity(0.18))
+                    .text_color(theme.accent)
+                    .text_xs()
+                    .child(format!("v{} · Rust + GPUI", env!("CARGO_PKG_VERSION"))),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_secondary)
+                    .text_center()
+                    .child(tr("Access and organize files")),
+            )
+            .child(
+                div()
+                    .id("about-repo")
+                    .mt_1()
+                    .px_3()
+                    .py_1()
+                    .rounded_md()
+                    .bg(theme.text.opacity(0.08))
+                    .hover(|s| s.bg(theme.text.opacity(0.14)))
+                    .cursor_pointer()
+                    .text_xs()
+                    .text_color(theme.accent)
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(|_, _, _| {
+                        let _ = open::that_detached(HELP_REPO_URL);
+                    })
+                    .child("github.com/carlosxfelipe/files"),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_muted)
+                    .text_center()
+                    .child("Inspired by GNOME Files (Nautilus 51) · GPL-3.0-or-later"),
+            )
+    }
+}
+
+pub struct PropertiesWindow {
+    focus_handle: FocusHandle,
+    entry: FileEntry,
+    folder_stats: Option<(u64, usize)>,
+    parent_window: Option<WeakEntity<FilesWindow>>,
+}
+
+fn hide_min_zoom_traffic_lights(window: &mut Window) {
+    use objc2_app_kit::{NSView, NSWindowButton};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+    if let Ok(handle) = window.window_handle()
+        && let RawWindowHandle::AppKit(appkit) = handle.as_raw()
+    {
+        // SAFETY: GPUI's AppKitWindowHandle.ns_view points to a valid NSView on the main thread.
+        let ns_view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+        if let Some(ns_window) = ns_view.window() {
+            for btn_kind in [NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+                if let Some(btn) = ns_window.standardWindowButton(btn_kind) {
+                    btn.setHidden(true);
+                }
+            }
+        }
+    }
+}
+
+impl PropertiesWindow {
+    pub fn new(
+        entry: FileEntry,
+        parent_window: Option<WeakEntity<FilesWindow>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        hide_min_zoom_traffic_lights(window);
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window, cx);
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
+
+        if entry.is_dir {
+            let target_path = entry.path.clone();
+            cx.spawn(async move |weak, cx| {
+                let stats = cx
+                    .background_executor()
+                    .spawn(async move { calculate_folder_stats(&target_path) })
+                    .await;
+                let _ = weak.update(cx, |this, cx| {
+                    this.folder_stats = Some(stats);
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+
+        Self {
+            focus_handle,
+            entry,
+            folder_stats: None,
+            parent_window,
+        }
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
+        let ks = &event.keystroke;
+        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+            window.remove_window();
+        }
+    }
+
+    pub fn refresh_star_from_state(&mut self, cx: &mut Context<Self>) {
+        let in_user_data = cx
+            .global::<AppState>()
+            .user_data
+            .starred
+            .contains(&self.entry.path);
+        self.entry.is_starred = in_user_data || self.entry.is_macos_tagged;
+        cx.notify();
+    }
+}
+
+impl Focusable for PropertiesWindow {
+    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for PropertiesWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (theme, date_fmt) = {
+            let state = cx.global::<AppState>();
+            (
+                state.theme_for(window.appearance()),
+                state.settings.date_format,
+            )
+        };
+        let entry = &self.entry;
+        let size_text = if entry.is_dir {
+            match self.folder_stats {
+                Some((bytes, count)) => {
+                    format!("{} {}, {}", count, tr("items"), format_size(bytes))
+                }
+                None => tr("Calculating…").to_string(),
+            }
+        } else {
+            format!("{} ({} B)", format_size(entry.size), entry.size)
+        };
+
+        let parent_path = entry.path.parent().map(|p| p.to_path_buf());
+        let parent_label = parent_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "/".to_string());
+        let star_path = entry.path.clone();
+        let is_starred = entry.is_starred;
+        let is_macos_tagged = entry.is_macos_tagged;
+        let parent_window_for_star = self.parent_window.clone();
+        let parent_window_for_nav = self.parent_window.clone();
+
+        let adw_prop_row = |label: &'static str, val: String, first: bool| {
+            let mut r = div().px_4().py_2p5().flex().flex_col().gap(px(2.0));
+            if !first {
+                r = r.border_t_1().border_color(theme.subtle_border);
+            }
+            r.child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_muted)
+                    .child(label),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.text)
+                    .truncate()
+                    .child(val),
+            )
+        };
+
+        div()
+            .id("properties-root")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .size_full()
+            .bg(theme.window_bg)
+            .text_color(theme.text)
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(px(40.0))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .child(
+                        div()
+                            .id("props-star")
+                            .cursor_pointer()
+                            .size(px(28.0))
+                            .rounded_full()
+                            .hover(|s| s.bg(theme.hover_bg))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let updated_via_parent = parent_window_for_star
+                                    .as_ref()
+                                    .and_then(|w| {
+                                        w.update(cx, |win, cx| {
+                                            win.toggle_star_for_paths(
+                                                std::slice::from_ref(&star_path),
+                                                cx,
+                                            );
+                                        })
+                                        .ok()
+                                    })
+                                    .is_some();
+                                if !updated_via_parent {
+                                    let user_data = &mut cx.global_mut::<AppState>().user_data;
+                                    if user_data.starred.contains(&star_path) {
+                                        user_data.starred.remove(&star_path);
+                                    } else {
+                                        user_data.starred.insert(star_path.clone());
+                                    }
+                                    user_data.save();
+                                    notify_all_windows_user_data(cx);
+                                }
+                                let now_in_user_data = cx
+                                    .global::<AppState>()
+                                    .user_data
+                                    .starred
+                                    .contains(&star_path);
+                                this.entry.is_starred = now_in_user_data || is_macos_tagged;
+                                cx.notify();
+                            }))
+                            .child(
+                                svg()
+                                    .path(if is_starred {
+                                        "icons/star-filled.svg"
+                                    } else {
+                                        "icons/star.svg"
+                                    })
+                                    .size(px(15.0))
+                                    .text_color(if is_starred {
+                                        theme.star_color
+                                    } else {
+                                        theme.text_secondary
+                                    }),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("props-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .px_5()
+                    .pb_5()
+                    .flex()
+                    .flex_col()
+                    .gap_3p5()
+                    .child(
+                        div()
+                            .pb_1()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                img(theme.themed_icon_path(entry.adwaita_icon_path()))
+                                    .size(px(88.0)),
+                            )
+                            .child(
+                                div()
+                                    .mt_1()
+                                    .text_lg()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_center()
+                                    .max_w(px(360.0))
+                                    .truncate()
+                                    .child(entry.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.text_secondary)
+                                    .child(entry.type_description()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_muted)
+                                    .child(size_text),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .rounded_xl()
+                            .bg(theme.elevated_bg)
+                            .border_1()
+                            .border_color(theme.border)
+                            .px_4()
+                            .py_2p5()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.text_muted)
+                                            .child(tr("Parent Folder")),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(theme.text)
+                                            .truncate()
+                                            .child(parent_label),
+                                    ),
+                            )
+                            .when_some(parent_path, |d, p| {
+                                d.child(
+                                    div()
+                                        .id("props-open-parent")
+                                        .cursor_pointer()
+                                        .size(px(28.0))
+                                        .rounded_md()
+                                        .hover(|s| s.bg(theme.hover_bg))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation();
+                                        })
+                                        .on_click(cx.listener(move |_, _, window, cx| {
+                                            let navigated = parent_window_for_nav
+                                                .as_ref()
+                                                .and_then(|w| {
+                                                    w.update(cx, |win, cx| {
+                                                        win.navigate_to(
+                                                            PlaceKind::Directory(p.clone()),
+                                                            cx,
+                                                        );
+                                                    })
+                                                    .ok()
+                                                })
+                                                .is_some();
+                                            if navigated {
+                                                if let Some(ref pw) = parent_window_for_nav {
+                                                    let target_id = pw.entity_id();
+                                                    for handle in cx.windows() {
+                                                        if let Some(w) =
+                                                            handle.downcast::<FilesWindow>()
+                                                            && w.entity(cx).is_ok_and(|e| {
+                                                                e.entity_id() == target_id
+                                                            })
+                                                        {
+                                                            let _ = w.update(cx, |_, win, _| {
+                                                                activate_and_deminiaturize(win);
+                                                            });
+                                                            break;
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                spawn_new_window(
+                                                    PlaceKind::Directory(p.clone()),
+                                                    None,
+                                                    cx,
+                                                );
+                                            }
+                                            window.remove_window();
+                                        }))
+                                        .child(
+                                            svg()
+                                                .path("icons/folder.svg")
+                                                .size(px(15.0))
+                                                .text_color(theme.text_secondary),
+                                        ),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .rounded_xl()
+                            .bg(theme.elevated_bg)
+                            .border_1()
+                            .border_color(theme.border)
+                            .flex()
+                            .flex_col()
+                            .child(adw_prop_row(
+                                tr("Accessed"),
+                                format_timestamp(entry.accessed, date_fmt),
+                                true,
+                            ))
+                            .child(adw_prop_row(
+                                tr("Modified"),
+                                format_timestamp(entry.modified, date_fmt),
+                                false,
+                            ))
+                            .child(adw_prop_row(
+                                tr("Created"),
+                                format_timestamp(entry.created, date_fmt),
+                                false,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .rounded_xl()
+                            .bg(theme.elevated_bg)
+                            .border_1()
+                            .border_color(theme.border)
+                            .px_4()
+                            .py_2p5()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.text)
+                                    .child(tr("Permissions")),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_muted)
+                                    .child(format!(
+                                        "{} ({}:{})",
+                                        entry.permissions_text, entry.owner, entry.group
+                                    )),
+                            ),
+                    ),
+            )
+    }
+}
+
+pub struct HelpWindow {
+    focus_handle: FocusHandle,
+}
+
+impl HelpWindow {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        hide_min_zoom_traffic_lights(window);
+        let focus_handle = cx.focus_handle();
+        focus_handle.focus(window, cx);
+        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
+        Self { focus_handle }
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
+        let ks = &event.keystroke;
+        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+            window.remove_window();
+        }
+    }
+}
+
+impl Focusable for HelpWindow {
+    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for HelpWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.global::<AppState>().theme_for(window.appearance());
+
+        let link_card = |id: &'static str, title: &'static str, desc: &'static str, url: &'static str| {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .rounded_xl()
+                .bg(theme.elevated_bg)
+                .border_1()
+                .border_color(theme.border)
+                .hover(|s| s.bg(theme.card_bg))
+                .px_3p5()
+                .py_2p5()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_3()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, _, _| {
+                    let _ = open::that_detached(url);
+                })
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text)
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_secondary)
+                                .child(desc),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.accent)
+                                .child(url),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .text_xs()
+                        .text_color(theme.text_muted)
+                        .child("↗"),
+                )
+        };
+
+        div()
+            .id("help-root")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .size_full()
+            .bg(theme.window_bg)
+            .text_color(theme.text)
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .h(px(40.0))
+                    .px_4()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .child("Help"),
+                    ),
+            )
+            .child(
+                div()
+                    .id("help-scroll")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .px_5()
+                    .pb_5()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(img("icons/app.svg").size(px(44.0)).flex_shrink_0())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .child("Files (Rust + GPUI)"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.text_secondary)
+                                            .child("macOS fork of GNOME Files built with Rust and GPUI."),
+                                    ),
+                            ),
+                    )
+                    .child(link_card(
+                        "help-rust",
+                        "Rust",
+                        "Memory-safe systems programming language powering file operations and native macOS bindings.",
+                        "https://www.rust-lang.org",
+                    ))
+                    .child(link_card(
+                        "help-gpui",
+                        "GPUI",
+                        "Hardware-accelerated GPU UI framework (Metal on macOS) used to render the entire interface.",
+                        "https://www.gpui.rs",
+                    )),
+            )
+    }
+}

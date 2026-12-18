@@ -1,0 +1,355 @@
+use std::borrow::Cow;
+
+use anyhow::Result;
+use gpui::{AssetSource, SharedString};
+
+pub struct FilesAssets;
+
+const ICONS: &[(&str, &[u8])] = &[
+    (
+        "icons/app.svg",
+        include_bytes!("../data/icons/hicolor/scalable/apps/org.gnome.Nautilus.svg"),
+    ),
+    // Official GNOME Adwaita full-color scalable places
+    (
+        "adwaita/places/folder.svg",
+        include_bytes!("../data/icons/adwaita/places/folder.svg"),
+    ),
+    (
+        "adwaita/places/folder-documents.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-documents.svg"),
+    ),
+    (
+        "adwaita/places/folder-download.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-download.svg"),
+    ),
+    (
+        "adwaita/places/folder-music.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-music.svg"),
+    ),
+    (
+        "adwaita/places/folder-pictures.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-pictures.svg"),
+    ),
+    (
+        "adwaita/places/folder-projects.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-projects.svg"),
+    ),
+    (
+        "adwaita/places/folder-publicshare.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-publicshare.svg"),
+    ),
+    (
+        "adwaita/places/folder-templates.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-templates.svg"),
+    ),
+    (
+        "adwaita/places/folder-videos.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-videos.svg"),
+    ),
+    (
+        "adwaita/places/user-desktop.svg",
+        include_bytes!("../data/icons/adwaita/places/user-desktop.svg"),
+    ),
+    (
+        "adwaita/places/user-home.svg",
+        include_bytes!("../data/icons/adwaita/places/user-home.svg"),
+    ),
+    (
+        "adwaita/places/user-trash.svg",
+        include_bytes!("../data/icons/adwaita/places/user-trash.svg"),
+    ),
+    // Official GNOME Adwaita full-color scalable mimetypes
+    (
+        "adwaita/mimetypes/application-x-generic.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/application-x-generic.svg"),
+    ),
+    (
+        "adwaita/mimetypes/application-x-executable.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/application-x-executable.svg"),
+    ),
+    (
+        "adwaita/mimetypes/application-certificate.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/application-certificate.svg"),
+    ),
+    (
+        "adwaita/mimetypes/audio-x-generic.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/audio-x-generic.svg"),
+    ),
+    (
+        "adwaita/mimetypes/font-x-generic.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/font-x-generic.svg"),
+    ),
+    (
+        "adwaita/mimetypes/image-x-generic.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/image-x-generic.svg"),
+    ),
+    (
+        "adwaita/mimetypes/package-x-generic.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/package-x-generic.svg"),
+    ),
+    (
+        "adwaita/mimetypes/text-html.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/text-html.svg"),
+    ),
+    (
+        "adwaita/mimetypes/text-x-generic.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/text-x-generic.svg"),
+    ),
+    (
+        "adwaita/mimetypes/text-x-script.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/text-x-script.svg"),
+    ),
+    (
+        "adwaita/mimetypes/video-x-generic.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/video-x-generic.svg"),
+    ),
+    (
+        "adwaita/mimetypes/x-office-document.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/x-office-document.svg"),
+    ),
+    (
+        "adwaita/mimetypes/x-office-presentation.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/x-office-presentation.svg"),
+    ),
+    (
+        "adwaita/mimetypes/x-office-spreadsheet.svg",
+        include_bytes!("../data/icons/adwaita/mimetypes/x-office-spreadsheet.svg"),
+    ),
+    // Official GNOME Adwaita symbolic icons (for sidebar & UI)
+    (
+        "icons/home.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/user-home-symbolic.svg"),
+    ),
+    (
+        "icons/recent.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/document-open-recent-symbolic.svg"),
+    ),
+    (
+        "icons/star.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/non-starred-symbolic.svg"),
+    ),
+    (
+        "icons/star-filled.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/starred-symbolic.svg"),
+    ),
+    (
+        "icons/trash.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/user-trash-symbolic.svg"),
+    ),
+    (
+        "icons/drive.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/drive-harddisk-symbolic.svg"),
+    ),
+    (
+        "icons/bookmark.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/user-bookmarks-symbolic.svg"),
+    ),
+    (
+        "icons/folder.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/folder-symbolic.svg"),
+    ),
+    (
+        "icons/folder-desktop.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/user-desktop-symbolic.svg"),
+    ),
+    (
+        "icons/folder-documents.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/folder-documents-symbolic.svg"),
+    ),
+    (
+        "icons/folder-download.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/folder-download-symbolic.svg"),
+    ),
+    (
+        "icons/folder-music.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/folder-music-symbolic.svg"),
+    ),
+    (
+        "icons/folder-pictures.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/folder-pictures-symbolic.svg"),
+    ),
+    (
+        "icons/folder-videos.svg",
+        include_bytes!("../data/icons/adwaita/symbolic/folder-videos-symbolic.svg"),
+    ),
+    // Headerbar & chrome symbolic UI icons
+    (
+        "icons/sidebar.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M2.5 2A1.5 1.5 0 0 0 1 3.5v9A1.5 1.5 0 0 0 2.5 14h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 13.5 2h-11zm0 1.5H5.5v9H2.5v-9zm4.5 0h6.5v9H7v-9z"/></svg>"#,
+    ),
+    (
+        "icons/back.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M9.7 2.5L4.2 8l5.5 5.5 1.06-1.06L6.32 8l4.44-4.44L9.7 2.5z"/></svg>"#,
+    ),
+    (
+        "icons/forward.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M6.3 2.5L11.8 8l-5.5 5.5-1.06-1.06L9.68 8 5.24 3.56 6.3 2.5z"/></svg>"#,
+    ),
+    (
+        "icons/up.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M8 3.2L2.5 8.7l1.06 1.06L7.25 6.07V13.5h1.5V6.07l3.69 3.69L13.5 8.7 8 3.2z"/></svg>"#,
+    ),
+    (
+        "icons/down.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M8 12.8L2.5 7.3l1.06-1.06L7.25 9.93V2.5h1.5v7.43l3.69-3.69L13.5 7.3 8 12.8z"/></svg>"#,
+    ),
+    (
+        "icons/minus.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M3 7.25h10v1.5H3z"/></svg>"#,
+    ),
+    (
+        "icons/plus.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M7.25 3h1.5v4.25H13v1.5H8.75V13h-1.5V8.75H3v-1.5h4.25z"/></svg>"#,
+    ),
+    (
+        "icons/search.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M6.75 2a4.75 4.75 0 1 0 2.9 8.51l3.42 3.42 1.06-1.06-3.42-3.42A4.75 4.75 0 0 0 6.75 2zm0 1.5a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5z"/></svg>"#,
+    ),
+    (
+        "icons/menu.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M2.5 3.75h11v1.5h-11v-1.5zm0 3.5h11v1.5h-11v-1.5zm0 3.5h11v1.5h-11v-1.5z"/></svg>"#,
+    ),
+    (
+        "icons/close.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M4.22 3.16L8 6.94l3.78-3.78 1.06 1.06L9.06 8l3.78 3.78-1.06 1.06L8 9.06l-3.78 3.78-1.06-1.06L6.94 8 3.16 4.22l1.06-1.06z"/></svg>"#,
+    ),
+    (
+        "icons/tab-new.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M4 1.5h8A2.5 2.5 0 0 1 14.5 4v8a2.5 2.5 0 0 1-2.5 2.5H4A2.5 2.5 0 0 1 1.5 12V4A2.5 2.5 0 0 1 4 1.5zm0 1.5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H4zm3.25 2h1.5v2.25H11v1.5H8.75V11h-1.5V8.75H5v-1.5h2.25V5z"/></svg>"#,
+    ),
+    (
+        "icons/view-grid.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M2 2h5v5H2V2zm1.5 1.5v2h2v-2h-2zM9 2h5v5H9V2zm1.5 1.5v2h2v-2h-2zM2 9h5v5H2V9zm1.5 1.5v2h2v-2h-2zM9 9h5v5H9V9zm1.5 1.5v2h2v-2h-2z"/></svg>"#,
+    ),
+    (
+        "icons/view-list.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M2 3h2v2H2V3zm4 .25h8v1.5H6v-1.5zM2 7h2v2H2V7zm4 .25h8v1.5H6v-1.5zM2 11h2v2H2v-2zm4 .25h8v1.5H6v-1.5z"/></svg>"#,
+    ),
+    (
+        "icons/chevron-down.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M3.5 5.5L8 10l4.5-4.5-1.06-1.06L8 7.88 4.56 4.44 3.5 5.5z"/></svg>"#,
+    ),
+    (
+        "icons/chevron-right.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M5.5 3.5L10 8l-4.5 4.5-1.06-1.06L7.88 8 4.44 4.56 5.5 3.5z"/></svg>"#,
+    ),
+    (
+        "icons/window-minimize.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M3.5 11.25h9v1.25h-9z"/></svg>"#,
+    ),
+    (
+        "icons/window-maximize.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M3.5 3.5h9v9h-9v-9zm1.25 1.25v6.5h6.5v-6.5h-6.5z"/></svg>"#,
+    ),
+    (
+        "icons/window-restore.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M5.5 2.5h8v8H12V3.75H5.5V2.5zm-3 3h8v8h-8v-8zm1.25 1.25v5.5h5.5v-5.5h-5.5z"/></svg>"#,
+    ),
+    (
+        "icons/check.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M13.2 4.3L6.5 11 3.3 7.8l1.06-1.06L6.5 8.88l5.64-5.64L13.2 4.3z"/></svg>"#,
+    ),
+    (
+        "icons/info.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zm0 2.75a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8zM7.25 7h1.5v4.75h-1.5V7z"/></svg>"#,
+    ),
+    (
+        "icons/play.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M5 3.25l7.75 4.75L5 12.75V3.25z"/></svg>"#,
+    ),
+];
+
+fn find_static_icon(path: &str) -> Option<&'static [u8]> {
+    ICONS.iter().find(|(p, _)| *p == path).map(|(_, b)| *b)
+}
+
+fn parse_themed_path(path: &str) -> Option<((u8, u8, u8), &str)> {
+    let rest = path.strip_prefix("themed/")?;
+    let (hex, inner) = rest.split_once('/')?;
+    if hex.len() != 6 || !hex.is_ascii() {
+        return None;
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+    Some(((r, g, b), inner))
+}
+
+fn blend_hex(base: (u8, u8, u8), target: (u8, u8, u8), t: f32) -> String {
+    let mix = |a: u8, b: u8| -> u8 {
+        ((f32::from(a) * (1.0 - t) + f32::from(b) * t).clamp(0.0, 255.0)).round() as u8
+    };
+    format!(
+        "#{:02x}{:02x}{:02x}",
+        mix(base.0, target.0),
+        mix(base.1, target.1),
+        mix(base.2, target.2)
+    )
+}
+
+fn recolor_folder_svg(bytes: &[u8], base: (u8, u8, u8)) -> Option<Vec<u8>> {
+    let svg = std::str::from_utf8(bytes).ok()?;
+    if !svg.contains("#438de6") && !svg.contains("#62a0ea") && !svg.contains("#a4caee") {
+        return None;
+    }
+
+    let luma = (0.299 * f32::from(base.0) + 0.587 * f32::from(base.1) + 0.114 * f32::from(base.2))
+        / 255.0;
+    let tab_dark_mix = if luma > 0.65 { 0.20 } else { 0.08 };
+    let tab_hex = blend_hex(base, (0, 0, 0), tab_dark_mix);
+    let edge_hex = blend_hex(base, (255, 255, 255), 0.20);
+    let front_hex = blend_hex(base, (255, 255, 255), 0.56);
+    let hi_left_hex = blend_hex(base, (255, 255, 255), 0.68);
+    let hi_right_hex = blend_hex(base, (255, 255, 255), 0.63);
+
+    let out = svg
+        .replace("#438de6", &tab_hex)
+        .replace("#62a0ea", &edge_hex)
+        .replace("#a4caee", &front_hex)
+        .replace("#afd4ff", &hi_left_hex)
+        .replace("#c0d5ea", &hi_right_hex);
+    Some(out.into_bytes())
+}
+
+impl AssetSource for FilesAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some((rgb_tuple, inner)) = parse_themed_path(path) {
+            if let Some(bytes) = find_static_icon(inner) {
+                if let Some(recolored) = recolor_folder_svg(bytes, rgb_tuple) {
+                    return Ok(Some(Cow::Owned(recolored)));
+                }
+                return Ok(Some(Cow::Borrowed(bytes)));
+            }
+            return Ok(None);
+        }
+        Ok(find_static_icon(path).map(Cow::Borrowed))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Ok(ICONS
+            .iter()
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| SharedString::from(*p))
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn themed_folder_asset_recolors_adwaita_blue_palette() {
+        let assets = FilesAssets;
+        let bytes = assets
+            .load("themed/af52de/adwaita/places/folder.svg")
+            .unwrap()
+            .expect("folder svg exists");
+        let svg = std::str::from_utf8(&bytes).unwrap();
+        assert!(!svg.contains("#438de6"));
+        assert!(!svg.contains("#62a0ea"));
+        assert!(!svg.contains("#a4caee"));
+        assert!(svg.starts_with("<svg"));
+    }
+}

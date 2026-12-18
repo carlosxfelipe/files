@@ -1,0 +1,922 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, anyhow};
+use walkdir::WalkDir;
+
+fn normalize_macos_path(path: &Path) -> String {
+    let mut s = path.to_string_lossy().replace('\\', "/");
+
+    let mut collapsed = String::with_capacity(s.len());
+    let mut prev_sep = false;
+    for ch in s.chars() {
+        if ch == '/' {
+            if !prev_sep {
+                collapsed.push(ch);
+            }
+            prev_sep = true;
+        } else {
+            collapsed.push(ch);
+            prev_sep = false;
+        }
+    }
+    s = collapsed;
+
+    while s.len() > 1 && s.ends_with('/') {
+        s.pop();
+    }
+
+    s.make_ascii_lowercase();
+    s
+}
+
+fn is_path_within(candidate: &str, root: &str) -> bool {
+    if candidate == root {
+        return true;
+    }
+    if let Some(rest) = candidate.strip_prefix(root) {
+        return root.ends_with('/') || rest.starts_with('/');
+    }
+    false
+}
+
+pub fn is_protected_for_home(path: &Path, home: &Path) -> bool {
+    let norm = normalize_macos_path(path);
+    if norm.is_empty() {
+        return false;
+    }
+    if norm == "/" {
+        return true;
+    }
+
+    let home_norm = normalize_macos_path(home);
+    if !home_norm.is_empty() && is_path_within(&home_norm, &norm) {
+        // Protects home directory itself and every ancestor (e.g. /Users).
+        return true;
+    }
+
+    const EXACT: &[&str] = &[
+        "/applications",
+        "/library",
+        "/library/application support",
+        "/library/preferences",
+        "/system",
+        "/users",
+        "/volumes",
+        "/bin",
+        "/cores",
+        "/dev",
+        "/etc",
+        "/home",
+        "/opt",
+        "/pkg",
+        "/private",
+        "/private/etc",
+        "/private/tmp",
+        "/private/var",
+        "/sbin",
+        "/tmp",
+        "/usr",
+        "/var",
+    ];
+    const SUBTREE: &[&str] = &[
+        "/system",
+        "/bin",
+        "/sbin",
+        "/dev",
+        "/usr/bin",
+        "/usr/lib",
+        "/usr/libexec",
+        "/usr/sbin",
+        "/usr/share",
+        "/private/var/db",
+        "/private/var/vm",
+    ];
+    EXACT.contains(&norm.as_str()) || SUBTREE.iter().any(|root| is_path_within(&norm, root))
+}
+
+pub fn is_protected_system_path(path: &Path) -> bool {
+    is_protected_for_home(path, &crate::config::home_dir())
+}
+
+pub fn ensure_mutable_path(path: &Path) -> Result<()> {
+    if is_protected_system_path(path) {
+        return Err(anyhow!(
+            "Cannot modify or delete protected system folder \"{}\".",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardMode {
+    Copy,
+    Cut,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConflictAction {
+    Replace,
+    Skip,
+    Rename(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransferKind {
+    Copy,
+    Move,
+}
+
+#[derive(Debug, Clone)]
+pub struct TransferBatch {
+    pub kind: TransferKind,
+    pub remaining_sources: Vec<PathBuf>,
+    pub dest_dir: PathBuf,
+    pub apply_all: Option<ConflictAction>,
+    pub affected: Vec<PathBuf>,
+    pub moved_pairs: Vec<(PathBuf, PathBuf)>,
+    pub clear_clipboard_on_finish: bool,
+    pub tab_id: u64,
+}
+
+#[derive(Debug, Clone)]
+pub enum TransferStep {
+    Completed,
+    Conflict { src: PathBuf, dest: PathBuf },
+}
+
+impl TransferBatch {
+    pub fn advance(&mut self, mut next_resolution: Option<ConflictAction>) -> Result<TransferStep> {
+        if !self.dest_dir.is_dir() {
+            return Err(anyhow!("Destination is not a folder."));
+        }
+        while let Some(src) = self.remaining_sources.first().cloned() {
+            if !src.exists() && fs::symlink_metadata(&src).is_err() {
+                self.remaining_sources.remove(0);
+                next_resolution = None;
+                continue;
+            }
+            let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+                self.remaining_sources.remove(0);
+                next_resolution = None;
+                continue;
+            };
+
+            let same_parent = src.parent() == Some(self.dest_dir.as_path());
+            if self.kind == TransferKind::Move && (src == self.dest_dir || same_parent) {
+                self.remaining_sources.remove(0);
+                next_resolution = None;
+                continue;
+            }
+            if self.dest_dir.starts_with(&src) && src.is_dir() {
+                return Err(anyhow!("Cannot copy or move a folder into itself."));
+            }
+
+            if self.kind == TransferKind::Move {
+                ensure_mutable_path(&src)?;
+            }
+
+            let mut dest = self.dest_dir.join(name);
+            if fs::symlink_metadata(&dest).is_ok() {
+                let action = next_resolution.take().or_else(|| self.apply_all.clone());
+                match action {
+                    None => {
+                        return Ok(TransferStep::Conflict { src, dest });
+                    }
+                    Some(ConflictAction::Skip) => {
+                        self.remaining_sources.remove(0);
+                        continue;
+                    }
+                    Some(ConflictAction::Replace) => {
+                        if dest == src {
+                            self.remaining_sources.remove(0);
+                            continue;
+                        }
+                        ensure_mutable_path(&dest)?;
+                        delete_permanently_single(&dest)?;
+                    }
+                    Some(ConflictAction::Rename(new_name)) => {
+                        let clean = validate_filename(&new_name)?;
+                        dest = self.dest_dir.join(clean);
+                        if fs::symlink_metadata(&dest).is_ok() {
+                            return Ok(TransferStep::Conflict { src, dest });
+                        }
+                    }
+                }
+            } else {
+                next_resolution = None;
+            }
+
+            match self.kind {
+                TransferKind::Copy => {
+                    copy_recursive(&src, &dest)?;
+                }
+                TransferKind::Move => {
+                    if fs::rename(&src, &dest).is_err() {
+                        copy_recursive(&src, &dest)?;
+                        delete_permanently_single(&src)?;
+                    }
+                    self.moved_pairs.push((src.clone(), dest.clone()));
+                }
+            }
+            self.affected.push(dest);
+            self.remaining_sources.remove(0);
+        }
+        Ok(TransferStep::Completed)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FileClipboard {
+    pub mode: ClipboardMode,
+    pub paths: Vec<PathBuf>,
+}
+
+pub fn open_with_default_app(path: &Path) -> Result<()> {
+    open::that_detached(path).with_context(|| format!("Failed to open {}", path.display()))
+}
+
+pub fn open_in_terminal(dir: &Path) -> Result<()> {
+    let dir_str = dir.to_string_lossy().into_owned();
+    if std::process::Command::new("open")
+        .args([
+            "-na",
+            "Velocitty",
+            "--args",
+            "--new-window",
+            "--working-directory",
+            &dir_str,
+        ])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return Ok(());
+    }
+    std::process::Command::new("open")
+        .args(["-na", "Terminal", &dir_str])
+        .spawn()
+        .context("Failed to launch Terminal")?;
+    Ok(())
+}
+
+pub fn create_folder(parent: &Path, name: &str) -> Result<PathBuf> {
+    let clean = validate_filename(name)?;
+    let target = parent.join(clean);
+    if target.exists() {
+        return Err(anyhow!("An item named \"{}\" already exists.", clean));
+    }
+    fs::create_dir(&target).with_context(|| format!("Failed to create {}", target.display()))?;
+    Ok(target)
+}
+
+pub fn create_empty_document(parent: &Path, base_name: &str) -> Result<PathBuf> {
+    let target = unique_destination(parent, base_name, false);
+    fs::File::create(&target).with_context(|| format!("Failed to create {}", target.display()))?;
+    Ok(target)
+}
+
+pub fn rename_item(path: &Path, new_name: &str) -> Result<PathBuf> {
+    ensure_mutable_path(path)?;
+    let clean = validate_filename(new_name)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow!("Cannot rename root path"))?;
+    let target = parent.join(clean);
+    if target == path {
+        return Ok(target);
+    }
+    if target.exists() {
+        return Err(anyhow!("An item named \"{}\" already exists.", clean));
+    }
+    fs::rename(path, &target).with_context(|| format!("Failed to rename {}", path.display()))?;
+    Ok(target)
+}
+
+pub fn duplicate_items(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    let mut created = Vec::new();
+    for src in paths {
+        let Some(parent) = src.parent() else {
+            continue;
+        };
+        let name = src
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| anyhow!("Invalid file name"))?;
+        let dest = unique_destination(parent, name, true);
+        copy_recursive(src, &dest)?;
+        created.push(dest);
+    }
+    Ok(created)
+}
+
+#[allow(dead_code)]
+pub fn paste_items(
+    clipboard: &FileClipboard,
+    dest_dir: &Path,
+) -> Result<(Vec<PathBuf>, bool)> {
+    let mut affected = Vec::new();
+    for src in &clipboard.paths {
+        if !src.exists() {
+            continue;
+        }
+        let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let mut dest = dest_dir.join(name);
+        if dest == *src {
+            if clipboard.mode == ClipboardMode::Cut {
+                continue;
+            }
+            dest = unique_destination(dest_dir, name, true);
+        } else if fs::symlink_metadata(&dest).is_ok() {
+            dest = unique_destination(dest_dir, name, false);
+        }
+
+        if dest.starts_with(src) && src.is_dir() {
+            return Err(anyhow!("Cannot copy or move a folder into itself."));
+        }
+
+        match clipboard.mode {
+            ClipboardMode::Copy => {
+                copy_recursive(src, &dest)?;
+            }
+            ClipboardMode::Cut => {
+                ensure_mutable_path(src)?;
+                if fs::rename(src, &dest).is_err() {
+                    copy_recursive(src, &dest)?;
+                    delete_permanently_single(src)?;
+                }
+            }
+        }
+        affected.push(dest);
+    }
+    Ok((affected, clipboard.mode == ClipboardMode::Cut))
+}
+
+#[allow(dead_code)]
+pub fn move_items(paths: &[PathBuf], dest_dir: &Path) -> Result<Vec<PathBuf>> {
+    if !dest_dir.is_dir() {
+        return Err(anyhow!("Destination is not a folder."));
+    }
+    let mut moved = Vec::new();
+    for src in paths {
+        ensure_mutable_path(src)?;
+        if !src.exists() && fs::symlink_metadata(src).is_err() {
+            continue;
+        }
+        if src == dest_dir || src.parent() == Some(dest_dir) {
+            continue;
+        }
+        if dest_dir.starts_with(src) && src.is_dir() {
+            return Err(anyhow!("Cannot move a folder into itself."));
+        }
+        let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let mut dest = dest_dir.join(name);
+        if fs::symlink_metadata(&dest).is_ok() {
+            dest = unique_destination(dest_dir, name, false);
+        }
+        if fs::rename(src, &dest).is_err() {
+            copy_recursive(src, &dest)?;
+            delete_permanently_single(src)?;
+        }
+        moved.push(dest);
+    }
+    Ok(moved)
+}
+
+#[allow(dead_code)]
+pub fn move_to_trash(paths: &[PathBuf]) -> Result<usize> {
+    Ok(move_to_trash_tracked(paths)?.len())
+}
+
+pub fn move_to_trash_tracked(paths: &[PathBuf]) -> Result<Vec<(PathBuf, PathBuf)>> {
+    for path in paths {
+        ensure_mutable_path(path)?;
+    }
+    let mut trashed = Vec::new();
+    for path in paths {
+        if !path.exists() && fs::symlink_metadata(path).is_err() {
+            continue;
+        }
+        let trash_dest = trash_single(path)?.unwrap_or_default();
+        trashed.push((path.clone(), trash_dest));
+    }
+    Ok(trashed)
+}
+
+#[derive(Debug, Clone)]
+pub enum UndoOp {
+    CreateFolder {
+        path: PathBuf,
+    },
+    CreateFile {
+        path: PathBuf,
+    },
+    Rename {
+        from: PathBuf,
+        to: PathBuf,
+    },
+    Copy {
+        created: Vec<PathBuf>,
+        trashed: Vec<(PathBuf, PathBuf)>,
+    },
+    Move {
+        pairs: Vec<(PathBuf, PathBuf)>,
+    },
+    Trash {
+        items: Vec<(PathBuf, PathBuf)>,
+    },
+}
+
+impl UndoOp {
+    pub fn undo(&mut self) -> Result<()> {
+        match self {
+            UndoOp::CreateFolder { path } => {
+                if path.is_dir() {
+                    fs::remove_dir(&*path)
+                        .with_context(|| format!("Failed to undo folder creation {}", path.display()))?;
+                }
+            }
+            UndoOp::CreateFile { path } => {
+                if path.exists() {
+                    fs::remove_file(&*path)
+                        .with_context(|| format!("Failed to undo file creation {}", path.display()))?;
+                }
+            }
+            UndoOp::Rename { from, to } => {
+                ensure_mutable_path(to)?;
+                if from.exists() {
+                    return Err(anyhow!("Destination already exists: {}", from.display()));
+                }
+                fs::rename(&*to, &*from)
+                    .with_context(|| format!("Failed to undo rename {}", to.display()))?;
+            }
+            UndoOp::Copy { created, trashed } => {
+                let mut pairs = Vec::new();
+                for p in created.iter() {
+                    if p.exists() || fs::symlink_metadata(p).is_ok() {
+                        if let Some(t) = trash_single(p)? {
+                            pairs.push((p.clone(), t));
+                        }
+                    }
+                }
+                *trashed = pairs;
+            }
+            UndoOp::Move { pairs } => {
+                for (src, dst) in pairs.iter().rev() {
+                    if !dst.exists() && fs::symlink_metadata(dst).is_err() {
+                        continue;
+                    }
+                    ensure_mutable_path(dst)?;
+                    if src.exists() {
+                        return Err(anyhow!("Destination already exists: {}", src.display()));
+                    }
+                    if let Some(parent) = src.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    if fs::rename(dst, src).is_err() {
+                        copy_recursive(dst, src)?;
+                        delete_permanently_single(dst)?;
+                    }
+                }
+            }
+            UndoOp::Trash { items } => {
+                for (orig, trash_path) in items.iter().rev() {
+                    if trash_path.as_os_str().is_empty()
+                        || (!trash_path.exists() && fs::symlink_metadata(trash_path).is_err())
+                    {
+                        continue;
+                    }
+                    if orig.exists() {
+                        return Err(anyhow!("Destination already exists: {}", orig.display()));
+                    }
+                    if let Some(parent) = orig.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    if fs::rename(trash_path, orig).is_err() {
+                        copy_recursive(trash_path, orig)?;
+                        delete_permanently_single(trash_path)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn redo(&mut self) -> Result<()> {
+        match self {
+            UndoOp::CreateFolder { path } => {
+                fs::create_dir_all(&*path)
+                    .with_context(|| format!("Failed to recreate {}", path.display()))?;
+            }
+            UndoOp::CreateFile { path } => {
+                fs::File::create(&*path)
+                    .with_context(|| format!("Failed to recreate {}", path.display()))?;
+            }
+            UndoOp::Rename { from, to } => {
+                ensure_mutable_path(from)?;
+                if to.exists() {
+                    return Err(anyhow!("Destination already exists: {}", to.display()));
+                }
+                fs::rename(&*from, &*to)
+                    .with_context(|| format!("Failed to redo rename {}", from.display()))?;
+            }
+            UndoOp::Copy { created, trashed } => {
+                if !trashed.is_empty() {
+                    let mut restored = Vec::new();
+                    for (orig, trash_path) in trashed.iter() {
+                        if trash_path.exists() && !orig.exists() {
+                            if let Some(parent) = orig.parent() {
+                                let _ = fs::create_dir_all(parent);
+                            }
+                            if fs::rename(trash_path, orig).is_err() {
+                                copy_recursive(trash_path, orig)?;
+                                delete_permanently_single(trash_path)?;
+                            }
+                            restored.push(orig.clone());
+                        }
+                    }
+                    *created = restored;
+                    trashed.clear();
+                }
+            }
+            UndoOp::Move { pairs } => {
+                for (src, dst) in pairs.iter() {
+                    if !src.exists() && fs::symlink_metadata(src).is_err() {
+                        continue;
+                    }
+                    ensure_mutable_path(src)?;
+                    if dst.exists() {
+                        return Err(anyhow!("Destination already exists: {}", dst.display()));
+                    }
+                    if let Some(parent) = dst.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    if fs::rename(src, dst).is_err() {
+                        copy_recursive(src, dst)?;
+                        delete_permanently_single(src)?;
+                    }
+                }
+            }
+            UndoOp::Trash { items } => {
+                let mut next = Vec::with_capacity(items.len());
+                for (orig, _) in items.iter() {
+                    if orig.exists() || fs::symlink_metadata(orig).is_ok() {
+                        let t = trash_single(orig)?.unwrap_or_default();
+                        next.push((orig.clone(), t));
+                    }
+                }
+                *items = next;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn delete_permanently(paths: &[PathBuf]) -> Result<usize> {
+    for path in paths {
+        ensure_mutable_path(path)?;
+    }
+    let mut count = 0;
+    for path in paths {
+        delete_permanently_single(path)?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+pub fn empty_trash() -> Result<()> {
+    let Some(trash_dir) = crate::fs_model::trash_files_dir() else {
+        return Ok(());
+    };
+    if let Ok(rd) = fs::read_dir(&trash_dir) {
+        for item in rd.flatten() {
+            let _ = delete_permanently_single(&item.path());
+        }
+    }
+    Ok(())
+}
+
+pub fn restore_from_trash(paths: &[PathBuf]) -> Result<usize> {
+    let mut restored = 0;
+    let home = crate::config::home_dir();
+    for p in paths {
+        if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+            let dest = unique_destination(&home, name, false);
+            if fs::rename(p, &dest).is_ok() {
+                restored += 1;
+            }
+        }
+    }
+    Ok(restored)
+}
+
+pub fn calculate_folder_stats(path: &Path) -> (u64, usize) {
+    let mut total_bytes = 0u64;
+    let mut item_count = 0usize;
+    for entry in WalkDir::new(path).min_depth(1).follow_links(false).into_iter().flatten() {
+        item_count += 1;
+        if let Ok(meta) = entry.metadata()
+            && meta.is_file()
+        {
+            total_bytes = total_bytes.saturating_add(meta.len());
+        }
+    }
+    (total_bytes, item_count)
+}
+
+fn validate_filename(name: &str) -> Result<&str> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err(anyhow!("Name cannot be empty."));
+    }
+    if trimmed == "." || trimmed == ".." {
+        return Err(anyhow!("Invalid name."));
+    }
+    if trimmed.contains('/') {
+        return Err(anyhow!("File names cannot contain path separators."));
+    }
+    Ok(trimmed)
+}
+
+pub fn unique_destination(parent: &Path, name: &str, prefer_copy_suffix: bool) -> PathBuf {
+    let candidate = parent.join(name);
+    if !prefer_copy_suffix && !candidate.exists() {
+        return candidate;
+    }
+
+    let path_name = Path::new(name);
+    let stem = path_name
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(name);
+    let ext = path_name.extension().and_then(|e| e.to_str());
+
+    for n in 1..10_000 {
+        let label = if prefer_copy_suffix {
+            if n == 1 {
+                format!("{} (copy)", stem)
+            } else {
+                format!("{} (copy {})", stem, n)
+            }
+        } else {
+            format!("{} ({})", stem, n)
+        };
+        let filename = match ext {
+            Some(e) if !e.is_empty() => format!("{}.{}", label, e),
+            _ => label,
+        };
+        let cand = parent.join(filename);
+        if !cand.exists() {
+            return cand;
+        }
+    }
+    parent.join(format!("{}_{}", name, std::process::id()))
+}
+
+fn copy_recursive(src: &Path, dst: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(src)?;
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(src)?;
+        std::os::unix::fs::symlink(&target, dst)?;
+        return Ok(());
+    }
+
+    if meta.is_dir() {
+        fs::create_dir_all(dst)?;
+        for item in fs::read_dir(src)? {
+            let entry = item?;
+            let child_dst = dst.join(entry.file_name());
+            copy_recursive(&entry.path(), &child_dst)?;
+        }
+    } else {
+        fs::copy(src, dst)?;
+    }
+    Ok(())
+}
+
+fn delete_permanently_single(path: &Path) -> Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        fs::remove_dir_all(path).with_context(|| format!("Failed to delete {}", path.display()))
+    } else {
+        fs::remove_file(path).with_context(|| format!("Failed to delete {}", path.display()))
+    }
+}
+
+fn trash_single(path: &Path) -> Result<Option<PathBuf>> {
+    use objc2::rc::Retained;
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+
+    let fm = NSFileManager::defaultManager();
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let ns_path = NSString::from_str(&abs.to_string_lossy());
+    let url = NSURL::fileURLWithPath(&ns_path);
+    let mut resulting: Option<Retained<NSURL>> = None;
+    fm.trashItemAtURL_resultingItemURL_error(&url, Some(&mut resulting))
+        .map_err(|e| anyhow!("Failed to move {} to Trash: {:?}", path.display(), e))?;
+    let dest = resulting
+        .and_then(|u| u.path())
+        .map(|s| PathBuf::from(s.to_string()));
+    Ok(dest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transfer_batch_reports_conflict_and_respects_resolution() {
+        let root = std::env::temp_dir().join(format!("files_gpui_batch_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let dst = root.join("dst");
+        fs::create_dir_all(&dst).unwrap();
+
+        let src_file = root.join("doc.txt");
+        let dst_file = dst.join("doc.txt");
+        fs::write(&src_file, b"new").unwrap();
+        fs::write(&dst_file, b"old").unwrap();
+
+        let mut batch = TransferBatch {
+            kind: TransferKind::Move,
+            remaining_sources: vec![src_file.clone()],
+            dest_dir: dst.clone(),
+            apply_all: None,
+            affected: Vec::new(),
+            moved_pairs: Vec::new(),
+            clear_clipboard_on_finish: false,
+            tab_id: 1,
+        };
+
+        let step = batch.advance(None).unwrap();
+        assert!(matches!(step, TransferStep::Conflict { .. }));
+
+        let done = batch.advance(Some(ConflictAction::Replace)).unwrap();
+        assert!(matches!(done, TransferStep::Completed));
+        assert!(!src_file.exists());
+        assert_eq!(fs::read(&dst_file).unwrap(), b"new");
+
+        // Same-folder copy also triggers Conflict; Replace is a safe no-op and Rename writes copy.
+        let mut same_dir_copy = TransferBatch {
+            kind: TransferKind::Copy,
+            remaining_sources: vec![dst_file.clone()],
+            dest_dir: dst.clone(),
+            apply_all: None,
+            affected: Vec::new(),
+            moved_pairs: Vec::new(),
+            clear_clipboard_on_finish: false,
+            tab_id: 1,
+        };
+        let conflict = same_dir_copy.advance(None).unwrap();
+        assert!(matches!(conflict, TransferStep::Conflict { .. }));
+
+        let replaced = same_dir_copy.advance(Some(ConflictAction::Replace)).unwrap();
+        assert!(matches!(replaced, TransferStep::Completed));
+        assert_eq!(fs::read(&dst_file).unwrap(), b"new");
+
+        let mut same_dir_rename = TransferBatch {
+            kind: TransferKind::Copy,
+            remaining_sources: vec![dst_file.clone()],
+            dest_dir: dst.clone(),
+            apply_all: None,
+            affected: Vec::new(),
+            moved_pairs: Vec::new(),
+            clear_clipboard_on_finish: false,
+            tab_id: 1,
+        };
+        assert!(matches!(
+            same_dir_rename.advance(None).unwrap(),
+            TransferStep::Conflict { .. }
+        ));
+        let renamed = same_dir_rename
+            .advance(Some(ConflictAction::Rename("doc (1).txt".to_string())))
+            .unwrap();
+        assert!(matches!(renamed, TransferStep::Completed));
+        assert_eq!(fs::read(dst.join("doc (1).txt")).unwrap(), b"new");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn unique_destination_avoids_collisions() {
+        let dir = std::env::temp_dir().join(format!("files_gpui_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("notes.txt"), b"hi").unwrap();
+
+        let dup = unique_destination(&dir, "notes.txt", true);
+        assert_eq!(dup.file_name().unwrap().to_str().unwrap(), "notes (copy).txt");
+
+        let plain = unique_destination(&dir, "notes.txt", false);
+        assert_eq!(plain.file_name().unwrap().to_str().unwrap(), "notes (1).txt");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_items_moves_into_destination_folder() {
+        let root = std::env::temp_dir().join(format!("files_gpui_move_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let sub = root.join("target_dir");
+        fs::create_dir_all(&sub).unwrap();
+        let file_a = root.join("a.txt");
+        fs::write(&file_a, b"hello").unwrap();
+
+        let moved = move_items(std::slice::from_ref(&file_a), &sub).unwrap();
+        assert_eq!(moved.len(), 1);
+        assert!(!file_a.exists());
+        assert!(sub.join("a.txt").exists());
+
+        // Moving another file with the same name must not overwrite existing a.txt
+        let file_a2 = root.join("a.txt");
+        fs::write(&file_a2, b"second").unwrap();
+        let moved2 = move_items(std::slice::from_ref(&file_a2), &sub).unwrap();
+        assert_eq!(moved2.len(), 1);
+        assert_eq!(fs::read(sub.join("a.txt")).unwrap(), b"hello");
+        assert_eq!(fs::read(sub.join("a (1).txt")).unwrap(), b"second");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn protected_system_paths_blocked_while_user_files_allowed() {
+        let mac_home = Path::new("/Users/alice");
+        assert!(is_protected_for_home(Path::new("/"), mac_home));
+        assert!(is_protected_for_home(Path::new("/System"), mac_home));
+        assert!(is_protected_for_home(Path::new("/system/Library"), mac_home));
+        assert!(is_protected_for_home(Path::new("/Applications"), mac_home));
+        assert!(is_protected_for_home(Path::new("/Users"), mac_home));
+        assert!(is_protected_for_home(Path::new("/Users/alice"), mac_home));
+        assert!(is_protected_for_home(Path::new("/etc"), mac_home));
+        assert!(is_protected_for_home(Path::new("/Volumes"), mac_home));
+        assert!(!is_protected_for_home(Path::new("/Users/alice/Documents/test.txt"), mac_home));
+        assert!(!is_protected_for_home(Path::new("/Applications/Files.app"), mac_home));
+        assert!(!is_protected_for_home(Path::new("/tmp/my_scratch"), mac_home));
+    }
+
+    #[test]
+    fn undo_op_reverses_and_redoes_create_rename_and_move() {
+        let root = std::env::temp_dir().join(format!("files_gpui_undo_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        let folder = create_folder(&root, "alpha").unwrap();
+        assert!(folder.is_dir());
+        let mut op_create = UndoOp::CreateFolder {
+            path: folder.clone(),
+        };
+        op_create.undo().unwrap();
+        assert!(!folder.exists());
+        op_create.redo().unwrap();
+        assert!(folder.is_dir());
+
+        let renamed = rename_item(&folder, "beta").unwrap();
+        assert!(renamed.is_dir());
+        assert!(!folder.exists());
+        let mut op_rename = UndoOp::Rename {
+            from: folder.clone(),
+            to: renamed.clone(),
+        };
+        op_rename.undo().unwrap();
+        assert!(folder.is_dir());
+        assert!(!renamed.exists());
+        op_rename.redo().unwrap();
+        assert!(renamed.is_dir());
+
+        let dest_dir = create_folder(&root, "dest").unwrap();
+        let file = create_empty_document(&root, "doc.txt").unwrap();
+        let moved_file = dest_dir.join("doc.txt");
+        let mut batch = TransferBatch {
+            kind: TransferKind::Move,
+            remaining_sources: vec![file.clone()],
+            dest_dir: dest_dir.clone(),
+            apply_all: None,
+            affected: Vec::new(),
+            moved_pairs: Vec::new(),
+            clear_clipboard_on_finish: false,
+            tab_id: 1,
+        };
+        assert!(matches!(batch.advance(None).unwrap(), TransferStep::Completed));
+        assert!(!file.exists());
+        assert!(moved_file.exists());
+
+        let mut op_move = UndoOp::Move {
+            pairs: batch.moved_pairs,
+        };
+        op_move.undo().unwrap();
+        assert!(file.exists());
+        assert!(!moved_file.exists());
+        op_move.redo().unwrap();
+        assert!(!file.exists());
+        assert!(moved_file.exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

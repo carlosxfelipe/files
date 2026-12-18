@@ -1,0 +1,10 @@
+/target/
+/dist/
+*.app/
+*.dmg
+*.deb
+*.tar.gz
+*.iconset/
+*.icns
+.DS_Store
+**/.DS_Store
