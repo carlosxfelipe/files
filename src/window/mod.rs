@@ -186,6 +186,7 @@ pub struct FilesWindow {
     pub suppress_rubber_band: bool,
     pub visible_item_bounds: Rc<RefCell<Vec<Bounds<Pixels>>>>,
     pub view_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
+    pub dir_watcher: Option<(PathBuf, crate::watcher::DirWatcher)>,
     pub grid_scroll_handle: ScrollHandle,
     pub list_scroll_handle: ScrollHandle,
     pub video_thumbs: HashMap<VideoThumbKey, Option<PathBuf>>,
@@ -234,6 +235,13 @@ impl FilesWindow {
 
         cx.observe_button_layout_changed(window, |_, _, cx| cx.notify())
             .detach();
+
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() && !this.active().search_open && this.modal.is_none() {
+                this.reload_active_tab(cx);
+            }
+        })
+        .detach();
 
         let weak = cx.weak_entity();
         let location_input = cx.new(|cx| {
@@ -386,6 +394,7 @@ impl FilesWindow {
             suppress_rubber_band: false,
             visible_item_bounds: Rc::new(RefCell::new(Vec::new())),
             view_bounds: Rc::new(RefCell::new(None)),
+            dir_watcher: None,
             grid_scroll_handle: ScrollHandle::new(),
             list_scroll_handle: ScrollHandle::new(),
             video_thumbs: HashMap::new(),
@@ -567,9 +576,44 @@ impl FilesWindow {
         }
     }
 
+    pub fn sync_dir_watcher(&mut self, cx: &mut Context<Self>) {
+        let target_dir = match &self.active().place {
+            PlaceKind::Directory(p) => Some(p.clone()),
+            _ => None,
+        };
+        match target_dir {
+            Some(dir) => {
+                if self.dir_watcher.as_ref().is_some_and(|(p, _)| p == &dir) {
+                    return;
+                }
+                self.dir_watcher = None;
+                let (tx, rx) = async_channel::unbounded::<()>();
+                if let Some(watcher) = crate::watcher::DirWatcher::watch(&dir, tx) {
+                    self.dir_watcher = Some((dir, watcher));
+                    cx.spawn(async move |weak, cx| {
+                        while rx.recv().await.is_ok() {
+                            let _ = weak.update(cx, |this, cx| {
+                                if !this.active().search_open && this.modal.is_none() {
+                                    this.reload_active_tab(cx);
+                                }
+                            });
+                        }
+                    })
+                    .detach();
+                }
+            }
+            None => {
+                self.dir_watcher = None;
+            }
+        }
+    }
+
     pub fn load_tab_entries(&mut self, tab_idx: usize, cx: &mut Context<Self>) {
         if tab_idx >= self.tabs.len() {
             return;
+        }
+        if tab_idx == self.active_tab {
+            self.sync_dir_watcher(cx);
         }
         self.tabs[tab_idx].load_gen += 1;
         let generation = self.tabs[tab_idx].load_gen;
@@ -809,6 +853,7 @@ impl FilesWindow {
         if idx < self.tabs.len() {
             self.active_tab = idx;
             self.sync_location_input_text(cx);
+            self.sync_dir_watcher(cx);
             self.enqueue_video_thumbnails(cx);
             cx.notify();
         }
@@ -825,6 +870,7 @@ impl FilesWindow {
             self.active_tab = self.tabs.len() - 1;
         }
         self.sync_location_input_text(cx);
+        self.sync_dir_watcher(cx);
         cx.notify();
     }
 

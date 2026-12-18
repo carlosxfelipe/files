@@ -23,6 +23,7 @@ struct NativeProgressWindow {
     bar: Retained<NSProgressIndicator>,
     started_at: Instant,
     shown: bool,
+    active: bool,
 }
 
 thread_local! {
@@ -122,6 +123,7 @@ fn build_progress_window(scheme: ColorScheme, mtm: MainThreadMarker) -> NativePr
         bar,
         started_at: Instant::now(),
         shown: false,
+        active: false,
     }
 }
 
@@ -135,6 +137,7 @@ pub fn begin_transfer_progress(scheme: ColorScheme) {
         apply_window_appearance(&win.window, scheme);
         win.started_at = Instant::now();
         win.shown = false;
+        win.active = true;
         win.bar.setDoubleValue(0.0);
     });
 }
@@ -146,6 +149,9 @@ pub fn update_transfer_progress(p: &TransferProgress, scheme: ColorScheme) {
     PROGRESS_WIN.with(|cell| {
         let mut guard = cell.borrow_mut();
         let win = guard.get_or_insert_with(|| build_progress_window(scheme, mtm));
+        if !win.active {
+            return;
+        }
         apply_window_appearance(&win.window, scheme);
 
         let verb = match p.kind {
@@ -197,8 +203,9 @@ pub fn update_transfer_progress(p: &TransferProgress, scheme: ColorScheme) {
 pub fn finish_transfer_progress() {
     PROGRESS_WIN.with(|cell| {
         if let Some(win) = cell.borrow_mut().as_mut() {
+            win.active = false;
             win.shown = false;
-            win.window.close();
+            win.window.orderOut(None);
         }
     });
 }
