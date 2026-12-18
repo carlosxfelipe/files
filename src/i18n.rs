@@ -75,6 +75,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             }
             "Keep Both" => Some("Manter ambos"),
             "Light" => Some("Claro"),
+            "Lowercase" => Some("minúsculas"),
             "List" => Some("Lista"),
             "Location not found" => Some("Local não encontrado"),
             "Locations" => Some("Locais"),
@@ -108,10 +109,12 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
                 Some("Pastas com etiqueta no macOS são favoritadas automaticamente. Remova a etiqueta no Finder para desfavoritar.")
             }
             "Text Document" => Some("Documento de texto"),
+            "Title Case" => Some("Iniciais"),
             "Toggle Sidebar" => Some("Alternar barra lateral"),
             "Trash emptied" => Some("Lixeira esvaziada"),
             "Unable to Open Location" => Some("Não foi possível abrir o local"),
             "Unable to eject" => Some("Não foi possível ejetar"),
+            "Uppercase" => Some("MAIÚSCULAS"),
             "items" => Some("itens"),
             "selected" => Some("selecionados"),
             _ => None,
@@ -153,6 +156,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             }
             "Keep Both" => Some("Conservar ambos"),
             "Light" => Some("Claro"),
+            "Lowercase" => Some("minúsculas"),
             "List" => Some("Lista"),
             "Location not found" => Some("Ubicación no encontrada"),
             "Locations" => Some("Ubicaciones"),
@@ -186,10 +190,12 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
                 Some("Las carpetas con etiqueta en macOS se destacan automáticamente. Quita la etiqueta en Finder para quitar la estrella.")
             }
             "Text Document" => Some("Documento de texto"),
+            "Title Case" => Some("Iniciais"),
             "Toggle Sidebar" => Some("Alternar barra lateral"),
             "Trash emptied" => Some("Papelera vaciada"),
             "Unable to Open Location" => Some("No se pudo abrir la ubicación"),
             "Unable to eject" => Some("No se pudo expulsar"),
+            "Uppercase" => Some("MAYÚSCULAS"),
             "items" => Some("elementos"),
             "selected" => Some("seleccionados"),
             _ => None,

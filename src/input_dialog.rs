@@ -8,10 +8,11 @@ use objc2::{MainThreadMarker, class, msg_send, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSBackingStoreType, NSButton, NSColor, NSFont, NSLayoutAttribute,
-    NSLayoutConstraintOrientation, NSLayoutPriorityRequired, NSStackView, NSTextField,
-    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
+    NSLayoutConstraintOrientation, NSLayoutPriorityRequired, NSSegmentSwitchTracking,
+    NSSegmentedControl, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSRange, NSSize, NSString};
+use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSRange, NSSize, NSString};
 
 use crate::config::ColorScheme;
 use crate::i18n::tr;
@@ -23,8 +24,10 @@ struct NativeInputDialog {
     target: Retained<AnyObject>,
     prompt_label: Retained<NSTextField>,
     text_field: Retained<NSTextField>,
+    case_seg: Retained<NSSegmentedControl>,
     cancel_btn: Retained<NSButton>,
     ok_btn: Retained<NSButton>,
+    preserve_ext: bool,
     pending_callback: Option<ConfirmCallback>,
 }
 
@@ -48,6 +51,10 @@ fn target_class() -> &'static AnyClass {
             builder.add_method(
                 sel!(cancelDialog:),
                 on_cancel_dialog as extern "C" fn(_, Sel, *mut AnyObject),
+            );
+            builder.add_method(
+                sel!(caseChanged:),
+                on_case_changed as extern "C" fn(_, Sel, *mut AnyObject),
             );
         }
         builder.register()
@@ -91,6 +98,65 @@ extern "C" fn on_cancel_dialog(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyOb
     if let Some(win) = win {
         win.orderOut(None);
     }
+}
+
+fn transform_case(raw: &str, mode: isize, preserve_ext: bool) -> String {
+    let (stem, ext) = if preserve_ext {
+        if let Some(dot) = raw.rfind('.')
+            && dot > 0
+        {
+            (&raw[..dot], &raw[dot..])
+        } else {
+            (raw, "")
+        }
+    } else {
+        (raw, "")
+    };
+
+    let transformed = match mode {
+        0 => stem.to_lowercase(),
+        1 => {
+            let mut out = String::with_capacity(stem.len());
+            let mut cap_next = true;
+            for ch in stem.chars() {
+                if ch.is_alphanumeric() {
+                    if cap_next {
+                        for uc in ch.to_uppercase() {
+                            out.push(uc);
+                        }
+                        cap_next = false;
+                    } else {
+                        for lc in ch.to_lowercase() {
+                            out.push(lc);
+                        }
+                    }
+                } else {
+                    out.push(ch);
+                    cap_next = true;
+                }
+            }
+            out
+        }
+        2 => stem.to_uppercase(),
+        _ => stem.to_string(),
+    };
+    format!("{transformed}{ext}")
+}
+
+extern "C" fn on_case_changed(_this: &AnyObject, _cmd: Sel, sender: *mut AnyObject) {
+    if sender.is_null() {
+        return;
+    }
+    let idx: isize = unsafe { msg_send![sender, selectedSegment] };
+    INPUT_DIALOG.with(|cell| {
+        if let Ok(guard) = cell.try_borrow()
+            && let Some(dlg) = guard.as_ref()
+        {
+            let current = dlg.text_field.stringValue().to_string();
+            let next = transform_case(&current, idx, dlg.preserve_ext);
+            dlg.text_field.setStringValue(&NSString::from_str(&next));
+        }
+    });
 }
 
 extern "C" fn on_confirm_dialog(_this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) {
@@ -156,6 +222,24 @@ fn build_input_dialog(scheme: ColorScheme, mtm: MainThreadMarker) -> NativeInput
         text_field.setAction(Some(sel!(confirmDialog:)));
     }
 
+    let seg_labels = [
+        NSString::from_str(tr("Lowercase")),
+        NSString::from_str(tr("Title Case")),
+        NSString::from_str(tr("Uppercase")),
+    ];
+    let seg_refs: Vec<&NSString> = seg_labels.iter().map(|s| s.as_ref()).collect();
+    let seg_array = NSArray::from_slice(&seg_refs);
+    let case_seg = unsafe {
+        NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
+            &seg_array,
+            NSSegmentSwitchTracking::Momentary,
+            Some(&target),
+            Some(sel!(caseChanged:)),
+            mtm,
+        )
+    };
+    case_seg.setTranslatesAutoresizingMaskIntoConstraints(false);
+
     let cancel_btn = unsafe {
         NSButton::buttonWithTitle_target_action(
             &NSString::from_str(tr("Cancel")),
@@ -213,6 +297,7 @@ fn build_input_dialog(scheme: ColorScheme, mtm: MainThreadMarker) -> NativeInput
 
     root.addArrangedSubview(&prompt_label);
     root.addArrangedSubview(&text_field);
+    root.addArrangedSubview(&case_seg);
     root.addArrangedSubview(&btn_row);
 
     text_field
@@ -249,8 +334,10 @@ fn build_input_dialog(scheme: ColorScheme, mtm: MainThreadMarker) -> NativeInput
         target,
         prompt_label,
         text_field,
+        case_seg,
         cancel_btn,
         ok_btn,
+        preserve_ext: false,
         pending_callback: None,
     }
 }
@@ -261,6 +348,7 @@ pub fn open_native_input_dialog(
     action_label: &str,
     initial_text: &str,
     select_stem_only: bool,
+    show_case_controls: bool,
     scheme: ColorScheme,
     cx: &mut App,
     on_confirm: impl FnOnce(String, &mut App) + 'static,
@@ -310,11 +398,20 @@ pub fn open_native_input_dialog(
         apply_window_appearance(&dlg.window, scheme);
         dlg.window.setTitle(&NSString::from_str(title));
         dlg.prompt_label.setStringValue(&NSString::from_str(prompt));
+        dlg.case_seg.setHidden(!show_case_controls);
+        dlg.preserve_ext = select_stem_only;
         dlg.cancel_btn.setTitle(&NSString::from_str(tr("Cancel")));
         dlg.ok_btn.setTitle(&NSString::from_str(action_label));
         dlg.text_field
             .setStringValue(&NSString::from_str(initial_text));
         dlg.pending_callback = Some(Box::new(on_confirm));
+        if let Some(content) = dlg.window.contentView() {
+            content.layoutSubtreeIfNeeded();
+            if let Some(root) = content.subviews().firstObject() {
+                let fit = root.fittingSize();
+                dlg.window.setContentSize(NSSize::new(380.0, fit.height));
+            }
+        }
         dlg.window.makeKeyAndOrderFront(None);
         dlg.window.makeFirstResponder(Some(&dlg.text_field));
         if select_stem_only {

@@ -1445,6 +1445,7 @@ impl FilesWindow {
             tr("Create"),
             tr("Untitled Folder"),
             false,
+            false,
             scheme,
             cx,
             move |input_text, cx| {
@@ -1492,6 +1493,7 @@ impl FilesWindow {
             tr("Rename"),
             &entry.name,
             !entry.is_dir,
+            true,
             scheme,
             cx,
             move |input_text, cx| {
@@ -1557,6 +1559,7 @@ impl FilesWindow {
             tr("Rename"),
             &current_name,
             false,
+            true,
             scheme,
             cx,
             move |input_text, cx| {
