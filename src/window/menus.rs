@@ -101,8 +101,8 @@ mod macos_menu {
     use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
     use objc2::{MainThreadMarker, class, msg_send, sel};
     use objc2_app_kit::{
-        NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSMenu, NSMenuItem,
-        NSView,
+        NSControlStateValueOff, NSControlStateValueOn, NSEventModifierFlags, NSImage, NSMenu,
+        NSMenuItem, NSView,
     };
     use objc2_foundation::{NSPoint, NSString};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -135,6 +135,46 @@ mod macos_menu {
         }
         let tag: isize = unsafe { msg_send![sender, tag] };
         CLICKED_TAG.with(|c| c.set(Some(tag)));
+    }
+
+    fn sf_symbol_for_menu_id(id: &str) -> Option<&'static str> {
+        match id {
+            "ctx-bg-new-folder" => Some("folder.badge.plus"),
+            "ctx-bg-new-doc" => Some("doc.badge.plus"),
+            "ctx-bg-term" | "ctx-open-term" | "sb-ctx-term" => Some("terminal"),
+            "ctx-bg-paste" | "ctx-paste-into" => Some("doc.on.clipboard"),
+            "ctx-bg-sel-all" => Some("checkmark.square"),
+            "ctx-bg-empty-trash" | "sb-ctx-trash-empty" => Some("trash.slash"),
+            "ctx-open" | "sb-ctx-open" => Some("arrow.up.right.square"),
+            "ctx-open-tab" | "sb-ctx-new-tab" | "pb-open-tab" | "mm-new-tab" => {
+                Some("plus.square.on.square")
+            }
+            "ctx-open-win" | "sb-ctx-new-win" | "pb-open-win" | "mm-new-win" => {
+                Some("macwindow.badge.plus")
+            }
+            "ctx-cut" => Some("scissors"),
+            "ctx-copy" => Some("doc.on.doc"),
+            "ctx-dup" => Some("plus.square.on.square"),
+            "ctx-rename" | "sb-ctx-bm-rename" => Some("pencil"),
+            "ctx-star" => Some("star"),
+            "ctx-bookmark" | "pb-bookmark" => Some("bookmark"),
+            "ctx-unbookmark" | "pb-unbookmark" | "sb-ctx-bm-remove" => Some("bookmark.slash"),
+            "ctx-trash" => Some("trash"),
+            "ctx-del-perm" | "ctx-del-perm2" => Some("xmark.bin"),
+            "ctx-restore" | "mm-undo" => Some("arrow.uturn.backward"),
+            "mm-redo" => Some("arrow.uturn.forward"),
+            "ctx-props" | "ctx-bg-props" | "sb-ctx-props" | "pb-props" | "mm-about" => {
+                Some("info.circle")
+            }
+            "sb-ctx-eject" => Some("eject"),
+            "mm-prefs" | "sb-ctx-recent-prefs" | "sb-ctx-trash-prefs" => Some("gearshape"),
+            "mm-shortcuts" => Some("keyboard"),
+            "mm-help" => Some("questionmark.circle"),
+            "view-zoom-in" => Some("plus.magnifyingglass"),
+            "view-zoom-out" => Some("minus.magnifyingglass"),
+            "sort-visible-cols" => Some("tablecells"),
+            _ => None,
+        }
     }
 
     pub(super) fn show_native_menu(
@@ -181,6 +221,7 @@ mod macos_menu {
                     menu.addItem(&ns_item);
                 }
                 MenuSpecItem::Action {
+                    id,
                     label,
                     mac_key,
                     mac_cmd,
@@ -220,6 +261,23 @@ mod macos_menu {
                         } else {
                             NSControlStateValueOff
                         });
+                    } else if let Some(sym) = sf_symbol_for_menu_id(id)
+                        && let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                            &NSString::from_str(sym),
+                            None,
+                        )
+                    {
+                        ns_item.setImage(Some(&img));
+                        unsafe {
+                            let responds: bool = msg_send![
+                                &*ns_item,
+                                respondsToSelector: sel!(setPreferredImageVisibility:)
+                            ];
+                            if responds {
+                                // NSMenuItemImageVisibilityVisible = 1 (required on macOS 26+/Tahoe).
+                                let _: () = msg_send![&*ns_item, setPreferredImageVisibility: 1isize];
+                            }
+                        }
                     }
                     menu.addItem(&ns_item);
                 }
