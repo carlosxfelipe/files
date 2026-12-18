@@ -32,9 +32,6 @@ fn fmt_tr(template: &str, arg: &str) -> String {
 
 #[derive(Debug, Clone)]
 pub enum ModalDialog {
-    NewFolder,
-    Rename { target: PathBuf },
-    RenameBookmark { path: PathBuf },
     Confirm(ConfirmKind),
     Conflict(ConflictDialogState),
 }
@@ -91,15 +88,6 @@ impl FilesWindow {
         let date_fmt = cx.global::<AppState>().settings.date_format;
 
         let card_content = match modal {
-            ModalDialog::NewFolder => self.render_input_modal(
-                tr("New Folder"),
-                tr("Folder name"),
-                tr("Create"),
-                cx,
-            ),
-            ModalDialog::Rename { .. } | ModalDialog::RenameBookmark { .. } => {
-                self.render_input_modal(tr("Rename"), tr("Name"), tr("Rename"), cx)
-            }
             ModalDialog::Confirm(kind) => {
                 let (title, body, action_label) = match kind {
                     ConfirmKind::DeletePermanently { paths } => {
@@ -686,113 +674,5 @@ impl FilesWindow {
                 }),
             )
             .child(card_content)
-    }
-
-    fn render_input_modal(
-        &self,
-        title: &'static str,
-        label: &'static str,
-        confirm_label: &'static str,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let theme = &self.theme;
-        div()
-            .w(px(420.0))
-            .rounded_xl()
-            .bg(theme.window_bg)
-            .border_1()
-            .border_color(theme.border)
-            .shadow_xl()
-            .overflow_hidden()
-            .flex()
-            .flex_col()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .h(px(46.0))
-                    .px_4()
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(theme.text)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .id("modal-input-cancel")
-                            .cursor_pointer()
-                            .absolute()
-                            .left_3()
-                            .size(px(26.0))
-                            .rounded_full()
-                            .bg(theme.text.opacity(0.08))
-                            .hover(|s| s.bg(theme.text.opacity(0.16)))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.modal = None;
-                                this.focus_handle.focus(window, cx);
-                                cx.notify();
-                            }))
-                            .child(
-                                svg()
-                                    .path("icons/close.svg")
-                                    .size(px(12.0))
-                                    .text_color(theme.text),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .px_5()
-                    .pb_5()
-                    .pt_1()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .child(
-                        div()
-                            .rounded_xl()
-                            .bg(theme.elevated_bg)
-                            .border_1()
-                            .border_color(theme.border)
-                            .p_3()
-                            .flex()
-                            .flex_col()
-                            .gap_1p5()
-                            .child(div().text_xs().text_color(theme.text_muted).child(label))
-                            .child(self.dialog_input.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .justify_center()
-                            .child(
-                                div()
-                                    .id("modal-input-confirm")
-                                    .cursor_pointer()
-                                    .px_8()
-                                    .py_2()
-                                    .rounded_full()
-                                    .bg(theme.accent)
-                                    .hover(|s| s.bg(theme.accent.opacity(0.84)))
-                                    .text_color(theme.accent_fg)
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.confirm_active_dialog(window, cx);
-                                    }))
-                                    .child(confirm_label),
-                            ),
-                    ),
-            )
-            .into_any_element()
     }
 }

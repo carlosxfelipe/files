@@ -6,6 +6,7 @@ mod fs_model;
 mod fs_ops;
 mod help;
 mod i18n;
+mod input_dialog;
 mod preferences;
 mod progress;
 mod quicklook;

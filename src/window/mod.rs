@@ -1432,19 +1432,41 @@ impl FilesWindow {
 
     // --- File operations ---
 
-    pub fn open_new_folder_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.active().place, PlaceKind::Directory(_)) {
+    pub fn open_new_folder_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        let PlaceKind::Directory(parent) = self.active().place.clone() else {
             return;
-        }
-        self.dialog_input.update(cx, |inp, cx| {
-            inp.set_text(tr("Untitled Folder"), cx);
-            inp.focus_handle.focus(window, cx);
-        });
-        self.modal = Some(ModalDialog::NewFolder);
-        cx.notify();
+        };
+        let scheme = cx.global::<AppState>().settings.color_scheme;
+        let tab_id = self.active().id;
+        let weak = cx.weak_entity();
+        crate::input_dialog::open_native_input_dialog(
+            tr("New Folder"),
+            tr("Folder name"),
+            tr("Create"),
+            tr("Untitled Folder"),
+            false,
+            scheme,
+            cx,
+            move |input_text, cx| {
+                let _ = weak.update(cx, |this, cx| match create_folder(&parent, &input_text) {
+                    Ok(created) => {
+                        cx.global_mut::<AppState>().push_undo(UndoOp::CreateFolder {
+                            path: created.clone(),
+                        });
+                        this.pending_select_path = Some(created);
+                        if let Some(idx) = this.tabs.iter().position(|t| t.id == tab_id) {
+                            this.load_tab_entries(idx, cx);
+                        }
+                    }
+                    Err(e) => {
+                        this.show_toast(e.to_string(), true, cx);
+                    }
+                });
+            },
+        );
     }
 
-    pub fn open_rename_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_rename_dialog(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let selected = self.active().selected_entries();
         let Some(entry) = selected.first().cloned() else {
             return;
@@ -1460,58 +1482,45 @@ impl FilesWindow {
             );
             return;
         }
-        self.dialog_input.update(cx, |inp, cx| {
-            inp.set_text(entry.name.clone(), cx);
-            inp.select_filename_stem(entry.is_dir, cx);
-            inp.focus_handle.focus(window, cx);
-        });
-        self.modal = Some(ModalDialog::Rename { target: entry.path });
-        cx.notify();
+        let scheme = cx.global::<AppState>().settings.color_scheme;
+        let tab_id = self.active().id;
+        let weak = cx.weak_entity();
+        let target = entry.path.clone();
+        crate::input_dialog::open_native_input_dialog(
+            tr("Rename"),
+            tr("Name"),
+            tr("Rename"),
+            &entry.name,
+            !entry.is_dir,
+            scheme,
+            cx,
+            move |input_text, cx| {
+                let _ = weak.update(cx, |this, cx| match rename_item(&target, &input_text) {
+                    Ok(new_path) => {
+                        if new_path != target {
+                            cx.global_mut::<AppState>().push_undo(UndoOp::Rename {
+                                from: target,
+                                to: new_path.clone(),
+                            });
+                        }
+                        this.pending_select_path = Some(new_path);
+                        if let Some(idx) = this.tabs.iter().position(|t| t.id == tab_id) {
+                            this.load_tab_entries(idx, cx);
+                        }
+                    }
+                    Err(e) => {
+                        this.show_toast(e.to_string(), true, cx);
+                    }
+                });
+            },
+        );
     }
 
     pub fn confirm_active_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(modal) = self.modal.take() else {
             return;
         };
-        let input_text = self.dialog_input.read(cx).text.clone();
         match modal {
-            ModalDialog::NewFolder => {
-                if let PlaceKind::Directory(ref parent) = self.active().place {
-                    match create_folder(parent, &input_text) {
-                        Ok(created) => {
-                            cx.global_mut::<AppState>().push_undo(UndoOp::CreateFolder {
-                                path: created.clone(),
-                            });
-                            self.pending_select_path = Some(created);
-                            self.load_tab_entries(self.active_tab, cx);
-                        }
-                        Err(e) => {
-                            self.show_toast(e.to_string(), true, cx);
-                        }
-                    }
-                }
-            }
-            ModalDialog::Rename { target } => match rename_item(&target, &input_text) {
-                Ok(new_path) => {
-                    if new_path != target {
-                        cx.global_mut::<AppState>().push_undo(UndoOp::Rename {
-                            from: target,
-                            to: new_path.clone(),
-                        });
-                    }
-                    self.pending_select_path = Some(new_path);
-                    self.load_tab_entries(self.active_tab, cx);
-                }
-                Err(e) => {
-                    self.show_toast(e.to_string(), true, cx);
-                }
-            },
-            ModalDialog::RenameBookmark { path } => {
-                cx.global_mut::<AppState>()
-                    .user_data
-                    .rename_bookmark(&path, &input_text);
-                notify_all_windows_user_data(cx);
-            }
             ModalDialog::Confirm(ConfirmKind::DeletePermanently { paths }) => {
                 match delete_permanently(&paths) {
                     Ok(n) => {
@@ -1538,15 +1547,25 @@ impl FilesWindow {
         &mut self,
         path: PathBuf,
         current_name: String,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.dialog_input.update(cx, |inp, cx| {
-            inp.set_text(current_name, cx);
-            inp.focus_handle.focus(window, cx);
-        });
-        self.modal = Some(ModalDialog::RenameBookmark { path });
-        cx.notify();
+        let scheme = cx.global::<AppState>().settings.color_scheme;
+        crate::input_dialog::open_native_input_dialog(
+            tr("Rename"),
+            tr("Name"),
+            tr("Rename"),
+            &current_name,
+            false,
+            scheme,
+            cx,
+            move |input_text, cx| {
+                cx.global_mut::<AppState>()
+                    .user_data
+                    .rename_bookmark(&path, &input_text);
+                notify_all_windows_user_data(cx);
+            },
+        );
     }
 
     pub fn open_properties_for_path(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
