@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use gpui::{AnimationExt, Context, MouseButton, SharedString, div, img, prelude::*, px, svg};
 
 use crate::app_state::AppState;
@@ -5,7 +7,7 @@ use crate::fs_model::{FileEntry, PlaceKind, format_size};
 use crate::i18n::tr;
 use crate::thumbnails::{app_icon_key, video_thumb_key};
 
-use super::{DragFilesPreview, DraggedFiles, FilesWindow};
+use super::{DragFilesPreview, DraggedFiles, FilesWindow, with_current_dir_drop, with_folder_drop};
 
 impl FilesWindow {
     pub(super) fn render_grid_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -13,6 +15,11 @@ impl FilesWindow {
         let icon_px = settings.grid_icon_px();
         let cell_w = settings.grid_cell_width();
         let tab = self.active();
+        let current_dir = match &tab.place {
+            PlaceKind::Directory(p) => Some(p.clone()),
+            _ => None,
+        };
+        let drop_accent = self.theme.accent;
 
         if let Some(ref err) = tab.error {
             self.visible_item_bounds.borrow_mut().clear();
@@ -20,6 +27,7 @@ impl FilesWindow {
                 "icons/info.svg",
                 tr("Unable to Open Location"),
                 err.clone(),
+                None,
                 cx,
             );
         }
@@ -39,7 +47,7 @@ impl FilesWindow {
             } else {
                 tr("Folder is Empty")
             };
-            return self.render_empty_state("icons/folder.svg", title, String::new(), cx);
+            return self.render_empty_state("icons/folder.svg", title, String::new(), current_dir, cx);
         }
 
         let entries = tab.visible_entries.clone();
@@ -65,8 +73,13 @@ impl FilesWindow {
             .track_scroll(&self.grid_scroll_handle)
             .size_full()
             .overflow_y_scroll()
+            .border_2()
+            .border_color(gpui::transparent_black())
             .p_4()
             .pb_10()
+            .when_some(current_dir, |d, dir| {
+                with_current_dir_drop(d, dir, drop_accent, cx)
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event, window, cx| {
@@ -140,7 +153,6 @@ impl FilesWindow {
         let preview_text = theme.text;
         let preview_accent = theme.accent;
         let drop_accent = theme.accent;
-        let drop_dir_check = entry_path.clone();
         let drop_dir_target = entry_path.clone();
 
         let app_icon = app_icon_key(&entry)
@@ -275,27 +287,16 @@ impl FilesWindow {
                 )
             })
             .when(is_dir && !in_trash, |d| {
-                let can_drop_dir = drop_dir_check.clone();
-                d.can_drop(move |any, _, _| {
-                    any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
-                        dragged
-                            .paths
-                            .iter()
-                            .all(|p| p != &can_drop_dir && !can_drop_dir.starts_with(p))
-                    })
-                })
-                .drag_over::<DraggedFiles>(move |style, _, _, _| {
-                    style
-                        .bg(drop_accent.opacity(0.22))
-                        .border_color(drop_accent)
-                })
-                .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
-                    this.drop_paths_onto_folder(
-                        dragged.paths.clone(),
-                        drop_dir_target.clone(),
-                        cx,
-                    );
-                }))
+                with_folder_drop(
+                    d,
+                    drop_dir_target,
+                    move |style| {
+                        style
+                            .bg(drop_accent.opacity(0.22))
+                            .border_color(drop_accent)
+                    },
+                    cx,
+                )
             })
             .on_mouse_down(
                 MouseButton::Right,
@@ -396,18 +397,25 @@ impl FilesWindow {
         icon: &'static str,
         title: &str,
         subtitle: String,
+        drop_dir: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = &self.theme;
+        let drop_accent = theme.accent;
         div()
             .id("empty-state")
             .size_full()
+            .border_2()
+            .border_color(gpui::transparent_black())
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
             .gap_3()
             .p_8()
+            .when_some(drop_dir, |d, dir| {
+                with_current_dir_drop(d, dir, drop_accent, cx)
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {

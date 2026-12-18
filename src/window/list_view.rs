@@ -6,7 +6,7 @@ use crate::fs_model::{PlaceKind, format_size, format_timestamp};
 use crate::i18n::tr;
 use crate::thumbnails::app_icon_key;
 
-use super::{DragFilesPreview, DraggedFiles, FilesWindow};
+use super::{DragFilesPreview, DraggedFiles, FilesWindow, with_current_dir_drop, with_folder_drop};
 
 impl FilesWindow {
     pub(super) fn render_list_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -14,6 +14,11 @@ impl FilesWindow {
         let settings = cx.global::<AppState>().settings.clone();
         let row_h = settings.list_row_height();
         let tab = self.active();
+        let current_drop_dir = match &tab.place {
+            PlaceKind::Directory(p) => Some(p.clone()),
+            _ => None,
+        };
+        let list_drop_accent = theme.accent;
 
         if let Some(ref err) = tab.error {
             self.visible_item_bounds.borrow_mut().clear();
@@ -21,6 +26,7 @@ impl FilesWindow {
                 "icons/info.svg",
                 tr("Unable to Open Location"),
                 err.clone(),
+                None,
                 cx,
             );
         }
@@ -40,52 +46,17 @@ impl FilesWindow {
             } else {
                 tr("Folder is Empty")
             };
-            return self.render_empty_state("icons/folder.svg", title, String::new(), cx);
+            return self.render_empty_state(
+                "icons/folder.svg",
+                title,
+                String::new(),
+                current_drop_dir,
+                cx,
+            );
         }
 
         let entries = tab.visible_entries.clone();
         let selected = tab.selected_paths.clone();
-
-        let col_header = |id: &'static str, label: &'static str, col: SortBy| {
-            let active = settings.sort_by == col;
-            div()
-                .id(id)
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .gap_1()
-                .text_xs()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(if active {
-                    theme.text
-                } else {
-                    theme.text_muted
-                })
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    let s = &mut cx.global_mut::<AppState>().settings;
-                    if s.sort_by == col {
-                        s.sort_descending = !s.sort_descending;
-                    } else {
-                        s.sort_by = col;
-                        s.sort_descending = false;
-                    }
-                    notify_all_windows_settings(cx);
-                }))
-                .child(label)
-                .when(active, |d| {
-                    d.child(
-                        svg()
-                            .path(if settings.sort_descending {
-                                "icons/chevron-down.svg"
-                            } else {
-                                "icons/chevron-up.svg"
-                            })
-                            .size(px(11.0))
-                            .text_color(theme.accent),
-                    )
-                })
-        };
 
         let current_dir = match &tab.place {
             PlaceKind::Directory(p) => Some(p.as_path()),
@@ -101,15 +72,6 @@ impl FilesWindow {
             .filter(|c| c.visible)
             .map(|c| (c.column, c.effective_width()))
             .collect();
-
-        let static_header = |label: &'static str| {
-            div()
-                .text_xs()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(theme.text_muted)
-                .truncate()
-                .child(label)
-        };
 
         let in_trash = matches!(tab.place, PlaceKind::Trash);
         let selected_all_paths = if !selected.is_empty() {
@@ -159,7 +121,6 @@ impl FilesWindow {
             let preview_text = theme.text;
             let preview_accent = theme.accent;
             let drop_accent = theme.accent;
-            let drop_dir_check = entry_path.clone();
             let drop_dir_target = entry_path.clone();
 
             rows.push(
@@ -216,28 +177,17 @@ impl FilesWindow {
                         )
                     })
                     .when(is_dir && !in_trash, |d| {
-                        let can_drop_dir = drop_dir_check.clone();
-                        d.can_drop(move |any, _, _| {
-                            any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
-                                dragged
-                                    .paths
-                                    .iter()
-                                    .all(|p| p != &can_drop_dir && !can_drop_dir.starts_with(p))
-                            })
-                        })
-                        .drag_over::<DraggedFiles>(move |style, _, _, _| {
-                            style
-                                .border_1()
-                                .bg(drop_accent.opacity(0.22))
-                                .border_color(drop_accent)
-                        })
-                        .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
-                            this.drop_paths_onto_folder(
-                                dragged.paths.clone(),
-                                drop_dir_target.clone(),
-                                cx,
-                            );
-                        }))
+                        with_folder_drop(
+                            d,
+                            drop_dir_target,
+                            move |style| {
+                                style
+                                    .border_1()
+                                    .bg(drop_accent.opacity(0.22))
+                                    .border_color(drop_accent)
+                            },
+                            cx,
+                        )
                     })
                     .on_mouse_down(
                         MouseButton::Right,
@@ -338,6 +288,56 @@ impl FilesWindow {
                     ),
             );
         }
+
+        let col_header = |id: &'static str, label: &'static str, col: SortBy| {
+            let active = settings.sort_by == col;
+            div()
+                .id(id)
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .gap_1()
+                .text_xs()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(if active {
+                    theme.text
+                } else {
+                    theme.text_muted
+                })
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    let s = &mut cx.global_mut::<AppState>().settings;
+                    if s.sort_by == col {
+                        s.sort_descending = !s.sort_descending;
+                    } else {
+                        s.sort_by = col;
+                        s.sort_descending = false;
+                    }
+                    notify_all_windows_settings(cx);
+                }))
+                .child(label)
+                .when(active, |d| {
+                    d.child(
+                        svg()
+                            .path(if settings.sort_descending {
+                                "icons/chevron-down.svg"
+                            } else {
+                                "icons/chevron-up.svg"
+                            })
+                            .size(px(11.0))
+                            .text_color(theme.accent),
+                    )
+                })
+        };
+
+        let static_header = |label: &'static str| {
+            div()
+                .text_xs()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme.text_muted)
+                .truncate()
+                .child(label)
+        };
 
         div()
             .size_full()
@@ -496,9 +496,14 @@ impl FilesWindow {
                     .track_scroll(&self.list_scroll_handle)
                     .flex_1()
                     .overflow_y_scroll()
+                    .border_2()
+                    .border_color(gpui::transparent_black())
                     .px_2p5()
                     .py_1()
                     .pb_10()
+                    .when_some(current_drop_dir, |d, dir| {
+                        with_current_dir_drop(d, dir, list_drop_accent, cx)
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, event, window, cx| {

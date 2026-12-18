@@ -10,7 +10,7 @@ use crate::config::{ViewKind, home_dir};
 use crate::fs_model::{PlaceKind, format_size};
 use crate::i18n::tr;
 
-use super::{DraggedFiles, FilesWindow};
+use super::{FilesWindow, with_folder_drop};
 use super::dialogs::{ConfirmKind, ModalDialog};
 
 impl FilesWindow {
@@ -521,26 +521,14 @@ impl FilesWindow {
                                 this.navigate_to(target.clone(), cx);
                             }))
                             .when_some(drop_dir, |d, dir| {
-                                let dir_check = dir.clone();
-                                let dir_exec = dir;
-                                d.can_drop(move |any, _, _| {
-                                    any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
-                                        dragged
-                                            .paths
-                                            .iter()
-                                            .all(|p| p != &dir_check && !dir_check.starts_with(p))
-                                    })
-                                })
-                                .drag_over::<DraggedFiles>(move |style, _, _, _| {
-                                    style.bg(seg_accent.opacity(0.20)).border_color(seg_accent)
-                                })
-                                .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
-                                    this.drop_paths_onto_folder(
-                                        dragged.paths.clone(),
-                                        dir_exec.clone(),
-                                        cx,
-                                    );
-                                }))
+                                with_folder_drop(
+                                    d,
+                                    dir,
+                                    move |style| {
+                                        style.bg(seg_accent.opacity(0.20)).border_color(seg_accent)
+                                    },
+                                    cx,
+                                )
                             })
                             .when(i == 0, |d| {
                                 d.child(svg().path(icon).size(px(13.0)).text_color(if is_last {

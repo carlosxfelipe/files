@@ -76,6 +76,94 @@ pub struct DraggedFiles {
     pub paths: Vec<PathBuf>,
 }
 
+pub(super) fn dragged_paths_from_any(any: &dyn std::any::Any) -> Option<&[PathBuf]> {
+    if let Some(dragged) = any.downcast_ref::<DraggedFiles>() {
+        Some(&dragged.paths)
+    } else if let Some(ext) = any.downcast_ref::<gpui::ExternalPaths>() {
+        Some(ext.paths())
+    } else {
+        None
+    }
+}
+
+pub(super) fn paths_can_drop_onto_dir(paths: &[PathBuf], dir: &std::path::Path) -> bool {
+    !paths.is_empty() && paths.iter().all(|p| p != dir && !dir.starts_with(p))
+}
+
+pub(super) fn paths_can_drop_into_current_dir(paths: &[PathBuf], dir: &std::path::Path) -> bool {
+    paths_can_drop_onto_dir(paths, dir) && paths.iter().all(|p| p.parent() != Some(dir))
+}
+
+pub(super) fn any_can_drop_to_trash(any: &dyn std::any::Any) -> bool {
+    dragged_paths_from_any(any)
+        .is_some_and(|paths| !paths.is_empty() && paths.iter().all(|p| !is_protected_system_path(p)))
+}
+
+pub(super) fn with_folder_drop<E: gpui::InteractiveElement>(
+    el: E,
+    dir: PathBuf,
+    highlight: impl Fn(gpui::StyleRefinement) -> gpui::StyleRefinement + Clone + 'static,
+    cx: &mut Context<FilesWindow>,
+) -> E {
+    let dir_check = dir.clone();
+    let dir_internal = dir.clone();
+    let dir_external = dir;
+    let hl_internal = highlight.clone();
+    let hl_external = highlight;
+    el.can_drop(move |any, _, _| {
+        dragged_paths_from_any(any).is_some_and(|paths| paths_can_drop_onto_dir(paths, &dir_check))
+    })
+    .drag_over::<DraggedFiles>(move |style, _, _, _| hl_internal(style))
+    .drag_over::<gpui::ExternalPaths>(move |style, _, _, _| hl_external(style))
+    .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
+        this.drop_paths_onto_folder(dragged.paths.clone(), dir_internal.clone(), cx);
+    }))
+    .on_drop(cx.listener(move |this, ext: &gpui::ExternalPaths, _, cx| {
+        this.drop_paths_onto_folder(ext.paths().to_vec(), dir_external.clone(), cx);
+    }))
+}
+
+pub(super) fn with_current_dir_drop<E: gpui::InteractiveElement>(
+    el: E,
+    dir: PathBuf,
+    accent: gpui::Hsla,
+    cx: &mut Context<FilesWindow>,
+) -> E {
+    let dir_check = dir.clone();
+    let dir_hl_int = dir.clone();
+    let dir_hl_ext = dir.clone();
+    let dir_internal = dir.clone();
+    let dir_external = dir;
+    el.can_drop(move |any, _, _| {
+        dragged_paths_from_any(any)
+            .is_some_and(|paths| paths_can_drop_into_current_dir(paths, &dir_check))
+    })
+    .drag_over::<DraggedFiles>(move |style, dragged, _, _| {
+        if paths_can_drop_into_current_dir(&dragged.paths, &dir_hl_int) {
+            style
+                .border_color(accent.opacity(0.65))
+                .bg(accent.opacity(0.05))
+        } else {
+            style
+        }
+    })
+    .drag_over::<gpui::ExternalPaths>(move |style, ext, _, _| {
+        if paths_can_drop_into_current_dir(ext.paths(), &dir_hl_ext) {
+            style
+                .border_color(accent.opacity(0.65))
+                .bg(accent.opacity(0.05))
+        } else {
+            style
+        }
+    })
+    .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
+        this.drop_paths_onto_folder(dragged.paths.clone(), dir_internal.clone(), cx);
+    }))
+    .on_drop(cx.listener(move |this, ext: &gpui::ExternalPaths, _, cx| {
+        this.drop_paths_onto_folder(ext.paths().to_vec(), dir_external.clone(), cx);
+    }))
+}
+
 pub struct DragFilesPreview {
     pub icon_path: SharedString,
     pub label: SharedString,
@@ -2321,4 +2409,29 @@ fn show_native_alert_sheet(window: &mut Window, title: &str, message: &str) {
     alert.setInformativeText(&NSString::from_str(message));
     alert.addButtonWithTitle(&NSString::from_str("OK"));
     alert.beginSheetModalForWindow_completionHandler(&ns_window, None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{paths_can_drop_into_current_dir, paths_can_drop_onto_dir};
+    use std::path::PathBuf;
+
+    #[test]
+    fn drop_predicates_allow_external_and_block_self_or_same_parent() {
+        let current_dir = PathBuf::from("/Users/test/Projects/preview");
+        let desktop_file = vec![PathBuf::from("/Users/test/Desktop/shot.png")];
+        assert!(paths_can_drop_onto_dir(&desktop_file, &current_dir));
+        assert!(paths_can_drop_into_current_dir(&desktop_file, &current_dir));
+
+        let same_parent_file = vec![PathBuf::from("/Users/test/Projects/preview/a.txt")];
+        assert!(paths_can_drop_onto_dir(&same_parent_file, &current_dir));
+        assert!(!paths_can_drop_into_current_dir(
+            &same_parent_file,
+            &current_dir
+        ));
+
+        let self_dir = vec![PathBuf::from("/Users/test/Projects")];
+        assert!(!paths_can_drop_onto_dir(&self_dir, &current_dir));
+        assert!(!paths_can_drop_into_current_dir(&self_dir, &current_dir));
+    }
 }

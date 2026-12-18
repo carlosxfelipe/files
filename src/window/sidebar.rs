@@ -5,10 +5,12 @@ use gpui::{Context, CursorStyle, MouseButton, MouseDownEvent, Window, div, prelu
 use crate::app_state::{AppState, notify_all_windows_user_data};
 use crate::config::{QuickAccessItem, standard_dirs};
 use crate::fs_model::{PlaceKind, format_size};
-use crate::fs_ops::is_protected_system_path;
 use crate::i18n::tr;
 
-use super::{DraggedFiles, FilesWindow, SidebarMenuState, SidebarResizeState};
+use super::{
+    DraggedFiles, FilesWindow, SidebarMenuState, SidebarResizeState, any_can_drop_to_trash,
+    with_folder_drop,
+};
 
 impl FilesWindow {
     pub(super) fn render_sidebar(
@@ -110,7 +112,6 @@ impl FilesWindow {
             } else {
                 theme.accent
             };
-            let drop_supported = matches!(target, PlaceKind::Directory(_) | PlaceKind::Trash);
 
             div()
                 .id((id_prefix, idx))
@@ -158,39 +159,35 @@ impl FilesWindow {
                     this.focus_handle.focus(window, cx);
                     this.navigate_to(target_click.clone(), cx);
                 }))
-                .when(drop_supported, |d| {
-                    let drop_check = target_drop.clone();
-                    let drop_exec = target_drop.clone();
-                    d.can_drop(move |any, _, _| {
-                        any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
-                            match &drop_check {
-                                PlaceKind::Directory(dir) => dragged
-                                    .paths
-                                    .iter()
-                                    .all(|p| p != dir && !dir.starts_with(p)),
-                                PlaceKind::Trash => {
-                                    !dragged.paths.is_empty()
-                                        && dragged.paths.iter().all(|p| !is_protected_system_path(p))
-                                }
-                                _ => false,
-                            }
-                        })
-                    })
-                    .drag_over::<DraggedFiles>(move |style, _, _, _| {
-                        style.bg(drop_tint).border_color(drop_border)
-                    })
-                    .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
-                        match &drop_exec {
-                            PlaceKind::Directory(dir) => {
-                                this.drop_paths_onto_folder(dragged.paths.clone(), dir.clone(), cx);
-                            }
-                            PlaceKind::Trash => {
+                .when_some(
+                    match &target_drop {
+                        PlaceKind::Directory(dir) => Some(Ok(dir.clone())),
+                        PlaceKind::Trash => Some(Err(())),
+                        _ => None,
+                    },
+                    |d, kind| match kind {
+                        Ok(dir) => with_folder_drop(
+                            d,
+                            dir,
+                            move |style| style.bg(drop_tint).border_color(drop_border),
+                            cx,
+                        ),
+                        Err(()) => d
+                            .can_drop(|any, _, _| any_can_drop_to_trash(any))
+                            .drag_over::<DraggedFiles>(move |style, _, _, _| {
+                                style.bg(drop_tint).border_color(drop_border)
+                            })
+                            .drag_over::<gpui::ExternalPaths>(move |style, _, _, _| {
+                                style.bg(drop_tint).border_color(drop_border)
+                            })
+                            .on_drop(cx.listener(|this, dragged: &DraggedFiles, _, cx| {
                                 this.drop_paths_to_trash(dragged.paths.clone(), cx);
-                            }
-                            _ => {}
-                        }
-                    }))
-                })
+                            }))
+                            .on_drop(cx.listener(|this, ext: &gpui::ExternalPaths, _, cx| {
+                                this.drop_paths_to_trash(ext.paths().to_vec(), cx);
+                            })),
+                    },
+                )
                 .child(
                     div()
                         .flex()
@@ -351,13 +348,12 @@ impl FilesWindow {
 
                             let target_mid = target.clone();
                             let target_ctx = target.clone();
-                            let vol_drop_check = vol.mount_point.clone();
                             let vol_drop_exec = vol.mount_point.clone();
                             let vol_eject = (vol.mount_point != std::path::Path::new("/"))
                                 .then(|| vol.mount_point.clone());
                             let vol_accent = theme.accent;
 
-                            div()
+                            let vol_row = div()
                                 .id(("sb-vol", i))
                                 .cursor_pointer()
                                 .mx_2()
@@ -404,26 +400,14 @@ impl FilesWindow {
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.focus_handle.focus(window, cx);
                                     this.navigate_to(target.clone(), cx);
-                                }))
-                                .can_drop(move |any, _, _| {
-                                    any.downcast_ref::<DraggedFiles>().is_some_and(|dragged| {
-                                        dragged
-                                            .paths
-                                            .iter()
-                                            .all(|p| p != &vol_drop_check && !vol_drop_check.starts_with(p))
-                                    })
-                                })
-                                .drag_over::<DraggedFiles>(move |style, _, _, _| {
-                                    style.bg(vol_accent.opacity(0.20)).border_color(vol_accent)
-                                })
-                                .on_drop(cx.listener(move |this, dragged: &DraggedFiles, _, cx| {
-                                    this.drop_paths_onto_folder(
-                                        dragged.paths.clone(),
-                                        vol_drop_exec.clone(),
-                                        cx,
-                                    );
-                                }))
-                                .child(
+                                }));
+                            with_folder_drop(
+                                vol_row,
+                                vol_drop_exec,
+                                move |style| style.bg(vol_accent.opacity(0.20)).border_color(vol_accent),
+                                cx,
+                            )
+                            .child(
                                     div()
                                         .flex()
                                         .items_center()

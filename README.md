@@ -6,6 +6,13 @@
 
 Built natively for **macOS** (Metal).
 
+## Screenshots
+
+<p align="center">
+  <img src="preview/light.png" alt="Files Light Theme (macOS)" width="49%">
+  <img src="preview/dark.png" alt="Files Dark Theme (macOS)" width="49%">
+</p>
+
 ## Features
 
 - **GPU-Accelerated Adwaita UI & macOS Native Integration**: Hardware-rendered Adwaita Light/Dark/System themes (`gpui`) with translucent macOS sidebar blur, **native macOS `NSMenu` menus** (Liquid Glass / native system vibrancy for context, sidebar, sort, and main menus), **live macOS System Accent Color syncing** (adapting UI accents and dynamically recoloring Adwaita folder SVGs), and **native Quick Look (`Space` via `QLPreviewPanel`)**.
