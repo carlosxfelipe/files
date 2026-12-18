@@ -87,6 +87,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Protected system folder cannot be modified or deleted" => {
                 Some("Pasta protegida do sistema não pode ser modificada ou excluída")
             }
+            "Quick Access" => Some("Acesso rápido"),
             "Replace existing item?" => Some("Substituir item existente?"),
             "Replacing with" => Some("Substituindo por"),
             "Restore" => Some("Restaurar"),
@@ -163,6 +164,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Protected system folder cannot be modified or deleted" => {
                 Some("La carpeta protegida del sistema no se puede modificar ni eliminar")
             }
+            "Quick Access" => Some("Acceso rápido"),
             "Replace existing item?" => Some("¿Reemplazar elemento existente?"),
             "Replacing with" => Some("Reemplazando con"),
             "Restore" => Some("Restaurar"),

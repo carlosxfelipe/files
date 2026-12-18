@@ -231,8 +231,8 @@ impl FilesWindow {
             .child(
                 div()
                     .pt(top_pad)
-                    .px_3p5()
-                    .pb_2()
+                    .px_4()
+                    .pb_1()
                     .flex()
                     .items_center()
                     .justify_between()
@@ -245,10 +245,10 @@ impl FilesWindow {
                     })
                     .child(
                         div()
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(theme.text)
-                            .child(tr("Files")),
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_muted)
+                            .child(tr("Quick Access")),
                     ),
             )
             .child(
