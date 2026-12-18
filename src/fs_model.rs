@@ -299,20 +299,44 @@ impl FileEntry {
                 return "adwaita/places/user-home.svg";
             }
             if self.path.parent() == Some(home.as_path()) {
-                return match self.name.as_str() {
-                    "Desktop" => "adwaita/places/user-desktop.svg",
-                    "Documents" => "adwaita/places/folder-documents.svg",
-                    "Downloads" => "adwaita/places/folder-download.svg",
-                    "Music" => "adwaita/places/folder-music.svg",
-                    "Pictures" => "adwaita/places/folder-pictures.svg",
-                    "Videos" | "Movies" => "adwaita/places/folder-videos.svg",
-                    "Public" => "adwaita/places/folder-publicshare.svg",
-                    "Templates" => "adwaita/places/folder-templates.svg",
-                    "Projects" | "Desenvolvimento" => "adwaita/places/folder-projects.svg",
-                    _ => "adwaita/places/folder.svg",
-                };
+                match self.name.as_str() {
+                    "Desktop" => return "adwaita/places/user-desktop.svg",
+                    "Documents" => return "adwaita/places/folder-documents.svg",
+                    "Downloads" => return "adwaita/places/folder-download.svg",
+                    "Music" => return "adwaita/places/folder-music.svg",
+                    "Pictures" => return "adwaita/places/folder-pictures.svg",
+                    "Videos" | "Movies" => return "adwaita/places/folder-videos.svg",
+                    "Public" => return "adwaita/places/folder-publicshare.svg",
+                    "Templates" => return "adwaita/places/folder-templates.svg",
+                    "Projects" | "Desenvolvimento" => return "adwaita/places/folder-projects.svg",
+                    _ => {}
+                }
             }
-            return "adwaita/places/folder.svg";
+            return match self.name.to_ascii_lowercase().as_str() {
+                "flutter" | "dart" => "adwaita/places/folder-flutter.svg",
+                "go" | "golang" => "adwaita/places/folder-go.svg",
+                "javascript" | "js" | "node" | "nodejs" => "adwaita/places/folder-js.svg",
+                "typescript" | "ts" => "adwaita/places/folder-ts.svg",
+                "python" | "py" => "adwaita/places/folder-python.svg",
+                "java" => "adwaita/places/folder-java.svg",
+                "rust" | "rs" => "adwaita/places/folder-rust.svg",
+                "android" | "androidstudioprojects" => "adwaita/places/folder-android.svg",
+                "c#" | "csharp" | "dotnet" | ".net" => "adwaita/places/folder-csharp.svg",
+                "c++" | "cpp" => "adwaita/places/folder-cpp.svg",
+                "php" | "laravel" => "adwaita/places/folder-php.svg",
+                "ruby" | "rb" | "rails" => "adwaita/places/folder-ruby.svg",
+                "swift" | "ios" => "adwaita/places/folder-swift.svg",
+                "kotlin" | "kt" => "adwaita/places/folder-kotlin.svg",
+                "docker" | "containers" => "adwaita/places/folder-docker.svg",
+                "git" | ".git" | "github" | ".github" | "gitlab" | "repos" => {
+                    "adwaita/places/folder-git.svg"
+                }
+                "applications" | "aplicativos" => "adwaita/places/folder-applications.svg",
+                "projects" | "projetos" | "development" | "dev" | "desenvolvimento" | "xcode" => {
+                    "adwaita/places/folder-projects.svg"
+                }
+                _ => "adwaita/places/folder.svg",
+            };
         }
 
         let ext = self

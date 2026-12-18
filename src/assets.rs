@@ -48,6 +48,74 @@ const ICONS: &[(&str, &[u8])] = &[
         include_bytes!("../data/icons/adwaita/places/folder-projects.svg"),
     ),
     (
+        "adwaita/places/folder-flutter.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-flutter.svg"),
+    ),
+    (
+        "adwaita/places/folder-go.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-go.svg"),
+    ),
+    (
+        "adwaita/places/folder-js.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-js.svg"),
+    ),
+    (
+        "adwaita/places/folder-ts.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-ts.svg"),
+    ),
+    (
+        "adwaita/places/folder-python.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-python.svg"),
+    ),
+    (
+        "adwaita/places/folder-java.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-java.svg"),
+    ),
+    (
+        "adwaita/places/folder-rust.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-rust.svg"),
+    ),
+    (
+        "adwaita/places/folder-android.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-android.svg"),
+    ),
+    (
+        "adwaita/places/folder-csharp.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-csharp.svg"),
+    ),
+    (
+        "adwaita/places/folder-cpp.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-cpp.svg"),
+    ),
+    (
+        "adwaita/places/folder-php.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-php.svg"),
+    ),
+    (
+        "adwaita/places/folder-ruby.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-ruby.svg"),
+    ),
+    (
+        "adwaita/places/folder-swift.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-swift.svg"),
+    ),
+    (
+        "adwaita/places/folder-kotlin.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-kotlin.svg"),
+    ),
+    (
+        "adwaita/places/folder-docker.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-docker.svg"),
+    ),
+    (
+        "adwaita/places/folder-git.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-git.svg"),
+    ),
+    (
+        "adwaita/places/folder-applications.svg",
+        include_bytes!("../data/icons/adwaita/places/folder-applications.svg"),
+    ),
+    (
         "adwaita/places/folder-publicshare.svg",
         include_bytes!("../data/icons/adwaita/places/folder-publicshare.svg"),
     ),
