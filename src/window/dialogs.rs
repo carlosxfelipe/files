@@ -53,11 +53,17 @@ impl FilesWindow {
             theme.text
         };
 
+        let left_offset = if self.sidebar_visible {
+            self.sidebar_width
+        } else {
+            0.0
+        };
+
         div()
             .absolute()
-            .bottom_5()
-            .left(px(230.0))
-            .right(px(140.0))
+            .bottom(px(36.0))
+            .left(px(left_offset))
+            .right_0()
             .flex()
             .justify_center()
             .child(
