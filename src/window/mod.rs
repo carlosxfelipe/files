@@ -944,16 +944,34 @@ impl FilesWindow {
         first_resolution: Option<ConflictAction>,
         cx: &mut Context<Self>,
     ) {
+        let scheme = cx.global::<AppState>().settings.color_scheme;
+        crate::progress::begin_transfer_progress(scheme);
+        let (tx, rx) = async_channel::unbounded::<crate::fs_ops::TransferProgress>();
+
+        cx.spawn(async move |_, cx| {
+            while let Ok(p) = rx.recv().await {
+                let _ = cx.update(|cx| {
+                    let s = cx.global::<AppState>().settings.color_scheme;
+                    crate::progress::update_transfer_progress(&p, s);
+                });
+            }
+        })
+        .detach();
+
         cx.spawn(async move |weak, cx| {
             let outcome = cx
                 .background_executor()
                 .spawn(async move {
-                    let step = batch.advance(first_resolution)?;
+                    let step = batch.advance_with_progress(first_resolution, |p| {
+                        let _ = tx.try_send(p.clone());
+                    })?;
                     Ok::<_, anyhow::Error>((batch, step))
                 })
                 .await;
 
-            let _ = weak.update(cx, |this, cx| match outcome {
+            let _ = weak.update(cx, |this, cx| {
+                crate::progress::finish_transfer_progress();
+                match outcome {
                 Ok((batch, TransferStep::Completed)) => {
                     if batch.clear_clipboard_on_finish {
                         cx.global_mut::<AppState>().clipboard = None;
@@ -1019,6 +1037,7 @@ impl FilesWindow {
                 Err(e) => {
                     this.show_toast(e.to_string(), true, cx);
                 }
+            }
             });
         })
         .detach();

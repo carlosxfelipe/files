@@ -7,6 +7,7 @@ mod fs_ops;
 mod help;
 mod i18n;
 mod preferences;
+mod progress;
 mod quicklook;
 mod text_input;
 mod theme;

@@ -141,16 +141,50 @@ pub struct TransferBatch {
 }
 
 #[derive(Debug, Clone)]
+pub struct TransferProgress {
+    pub kind: TransferKind,
+    pub total_items: usize,
+    pub done_items: usize,
+    pub total_bytes: u64,
+    pub copied_bytes: u64,
+    pub current_name: String,
+}
+
+#[derive(Debug, Clone)]
 pub enum TransferStep {
     Completed,
     Conflict { src: PathBuf, dest: PathBuf },
 }
 
 impl TransferBatch {
-    pub fn advance(&mut self, mut next_resolution: Option<ConflictAction>) -> Result<TransferStep> {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn advance(&mut self, next_resolution: Option<ConflictAction>) -> Result<TransferStep> {
+        self.advance_with_progress(next_resolution, |_| {})
+    }
+
+    pub fn advance_with_progress<F>(
+        &mut self,
+        mut next_resolution: Option<ConflictAction>,
+        mut on_progress: F,
+    ) -> Result<TransferStep>
+    where
+        F: FnMut(&TransferProgress),
+    {
         if !self.dest_dir.is_dir() {
             return Err(anyhow!("Destination is not a folder."));
         }
+        let (total_items, total_bytes) = measure_sources(&self.remaining_sources);
+        let mut progress = TransferProgress {
+            kind: self.kind,
+            total_items,
+            done_items: 0,
+            total_bytes,
+            copied_bytes: 0,
+            current_name: String::new(),
+        };
+        let mut last_emit = std::time::Instant::now();
+        on_progress(&progress);
+
         while let Some(src) = self.remaining_sources.first().cloned() {
             if !src.exists() && fs::symlink_metadata(&src).is_err() {
                 self.remaining_sources.remove(0);
@@ -208,18 +242,38 @@ impl TransferBatch {
                 next_resolution = None;
             }
 
+            progress.current_name = name.to_string();
+            on_progress(&progress);
+
             match self.kind {
                 TransferKind::Copy => {
-                    copy_recursive(&src, &dest)?;
+                    copy_recursive_with_progress(
+                        &src,
+                        &dest,
+                        &mut progress,
+                        &mut last_emit,
+                        &mut on_progress,
+                    )?;
                 }
                 TransferKind::Move => {
                     if fs::rename(&src, &dest).is_err() {
-                        copy_recursive(&src, &dest)?;
+                        copy_recursive_with_progress(
+                            &src,
+                            &dest,
+                            &mut progress,
+                            &mut last_emit,
+                            &mut on_progress,
+                        )?;
                         delete_permanently_single(&src)?;
+                    } else {
+                        let (_, item_bytes) = measure_single(&dest);
+                        progress.copied_bytes = progress.copied_bytes.saturating_add(item_bytes);
+                        progress.done_items += 1;
                     }
                     self.moved_pairs.push((src.clone(), dest.clone()));
                 }
             }
+            on_progress(&progress);
             self.affected.push(dest);
             self.remaining_sources.remove(0);
         }
@@ -677,11 +731,105 @@ pub fn unique_destination(parent: &Path, name: &str, prefer_copy_suffix: bool) -
     parent.join(format!("{}_{}", name, std::process::id()))
 }
 
+fn measure_single(path: &Path) -> (usize, u64) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return (0, 0);
+    };
+    if meta.file_type().is_symlink() {
+        return (1, 0);
+    }
+    if meta.is_dir() {
+        let mut items = 0usize;
+        let mut bytes = 0u64;
+        if let Ok(rd) = fs::read_dir(path) {
+            for entry in rd.flatten() {
+                let (c, b) = measure_single(&entry.path());
+                items += c;
+                bytes = bytes.saturating_add(b);
+            }
+        }
+        (items.max(1), bytes)
+    } else {
+        (1, meta.len())
+    }
+}
+
+fn measure_sources(sources: &[PathBuf]) -> (usize, u64) {
+    let mut items = 0usize;
+    let mut bytes = 0u64;
+    for s in sources {
+        let (c, b) = measure_single(s);
+        items += c;
+        bytes = bytes.saturating_add(b);
+    }
+    (items, bytes)
+}
+
+fn copy_file_chunked<F>(
+    src: &Path,
+    dst: &Path,
+    meta: &fs::Metadata,
+    progress: &mut TransferProgress,
+    last_emit: &mut std::time::Instant,
+    on_progress: &mut F,
+) -> Result<()>
+where
+    F: FnMut(&TransferProgress),
+{
+    use std::io::{Read, Write};
+
+    let mut reader = fs::File::open(src)?;
+    let mut writer = fs::File::create(dst)?;
+    let mut buf = vec![0u8; 128 * 1024];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        writer.write_all(&buf[..n])?;
+        progress.copied_bytes = progress.copied_bytes.saturating_add(n as u64);
+        if last_emit.elapsed() >= std::time::Duration::from_millis(33) {
+            *last_emit = std::time::Instant::now();
+            on_progress(progress);
+        }
+    }
+    let _ = fs::set_permissions(dst, meta.permissions());
+    progress.done_items += 1;
+    if last_emit.elapsed() >= std::time::Duration::from_millis(33) {
+        *last_emit = std::time::Instant::now();
+        on_progress(progress);
+    }
+    Ok(())
+}
+
 fn copy_recursive(src: &Path, dst: &Path) -> Result<()> {
+    let mut progress = TransferProgress {
+        kind: TransferKind::Copy,
+        total_items: 0,
+        done_items: 0,
+        total_bytes: 0,
+        copied_bytes: 0,
+        current_name: String::new(),
+    };
+    let mut last_emit = std::time::Instant::now();
+    copy_recursive_with_progress(src, dst, &mut progress, &mut last_emit, &mut |_| {})
+}
+
+fn copy_recursive_with_progress<F>(
+    src: &Path,
+    dst: &Path,
+    progress: &mut TransferProgress,
+    last_emit: &mut std::time::Instant,
+    on_progress: &mut F,
+) -> Result<()>
+where
+    F: FnMut(&TransferProgress),
+{
     let meta = fs::symlink_metadata(src)?;
     if meta.file_type().is_symlink() {
         let target = fs::read_link(src)?;
         std::os::unix::fs::symlink(&target, dst)?;
+        progress.done_items += 1;
         return Ok(());
     }
 
@@ -690,10 +838,13 @@ fn copy_recursive(src: &Path, dst: &Path) -> Result<()> {
         for item in fs::read_dir(src)? {
             let entry = item?;
             let child_dst = dst.join(entry.file_name());
-            copy_recursive(&entry.path(), &child_dst)?;
+            copy_recursive_with_progress(&entry.path(), &child_dst, progress, last_emit, on_progress)?;
         }
     } else {
-        fs::copy(src, dst)?;
+        if let Some(name) = src.file_name().and_then(|n| n.to_str()) {
+            progress.current_name = name.to_string();
+        }
+        copy_file_chunked(src, dst, &meta, progress, last_emit, on_progress)?;
     }
     Ok(())
 }
