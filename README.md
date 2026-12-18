@@ -36,6 +36,20 @@ Live comparison sampled on macOS (`top` / `ps`) between **Files** (`target/relea
 
 > Note: Finder also stays resident to manage Desktop, iCloud Drive, and system-wide integrations, whereas **Files** runs with ~**60 MB** real memory footprint in release mode even with GPU/Metal rendering (GPUI) active.
 
+## Installation
+
+### macOS (Homebrew)
+
+```bash
+brew install carlosxfelipe/tap/files
+```
+
+Or download the `.dmg` directly from [GitHub Releases](https://github.com/carlosxfelipe/files/releases). If you install the `.dmg` manually (without Homebrew), clear the macOS quarantine attribute before opening the app:
+
+```bash
+xattr -cr /Applications/Files.app
+```
+
 ## Building and Running
 
 ```bash
