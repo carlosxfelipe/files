@@ -33,6 +33,7 @@ fn fmt_tr(template: &str, arg: &str) -> String {
 #[derive(Debug, Clone)]
 pub enum ModalDialog {
     Confirm(ConfirmKind),
+    #[allow(dead_code)]
     Conflict(ConflictDialogState),
 }
 

@@ -42,7 +42,7 @@ use crate::fs_ops::{
     UndoOp, compress_items, create_empty_document, create_folder, delete_permanently,
     duplicate_items,
     empty_trash, is_protected_system_path, move_to_trash_tracked, open_with_default_app,
-    rename_item, restore_from_trash, unique_destination,
+    rename_item, restore_from_trash,
 };
 use crate::i18n::tr;
 use crate::text_input::TextInput;
@@ -52,7 +52,7 @@ use crate::thumbnails::{
     generate_video_thumbnail, video_thumb_key,
 };
 
-use dialogs::{ConfirmKind, ConflictDialogState, ModalDialog};
+use dialogs::{ConfirmKind, ModalDialog};
 use tab::TabState;
 
 #[derive(Debug, Clone)]
@@ -1067,30 +1067,43 @@ impl FilesWindow {
                     }
                 }
                 Ok((batch, TransferStep::Conflict { src, dest })) => {
-                    let starred = &cx.global::<AppState>().user_data.starred;
-                    let src_entry = FileEntry::from_path(&src, starred);
-                    let dst_entry = FileEntry::from_path(&dest, starred);
-                    if let (Some(src_entry), Some(dst_entry)) = (src_entry, dst_entry) {
-                        let suggested_name = unique_destination(&batch.dest_dir, &dst_entry.name, false)
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .map(ToOwned::to_owned)
-                            .unwrap_or_else(|| dst_entry.name.clone());
-                        this.dialog_input.update(cx, |inp, cx| {
-                            inp.set_text_cursor_end(suggested_name.clone(), cx);
-                        });
-                        this.modal = Some(ModalDialog::Conflict(ConflictDialogState {
-                            batch,
-                            src_entry,
-                            dst_entry,
-                            suggested_name,
-                            rename_expanded: false,
-                            apply_to_all: false,
-                        }));
-                        cx.notify();
-                    } else {
-                        this.run_transfer_batch(batch, Some(ConflictAction::Skip), cx);
-                    }
+                    let name = dest
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("item")
+                        .to_string();
+                    let is_dir = src.is_dir() || dest.is_dir();
+                    let kind = batch.kind;
+                    let scheme = cx.global::<AppState>().settings.color_scheme;
+                    let win_entity = cx.entity();
+                    crate::conflict_dialog::open_native_conflict_dialog(
+                        &name,
+                        &dest,
+                        is_dir,
+                        kind,
+                        scheme,
+                        cx,
+                        move |resolution, cx| {
+                            win_entity.update(cx, |this, cx| match resolution {
+                                None => {
+                                    if !batch.affected.is_empty()
+                                        && let Some(idx) =
+                                            this.tabs.iter().position(|t| t.id == batch.tab_id)
+                                    {
+                                        this.load_tab_entries(idx, cx);
+                                    }
+                                    cx.notify();
+                                }
+                                Some((act, apply_all)) => {
+                                    let mut batch = batch;
+                                    if apply_all && !matches!(act, ConflictAction::Rename(_)) {
+                                        batch.apply_all = Some(act.clone());
+                                    }
+                                    this.run_transfer_batch(batch, Some(act), cx);
+                                }
+                            });
+                        },
+                    );
                 }
                 Err(e) => {
                     this.show_toast(e.to_string(), true, cx);

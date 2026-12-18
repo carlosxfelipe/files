@@ -117,6 +117,19 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Uppercase" => Some("MAIÚSCULAS"),
             "items" => Some("itens"),
             "selected" => Some("selecionados"),
+            "Apply to All" => Some("Aplicar a Tudo"),
+            "A folder named “%s” already exists in this location. Do you want to replace it with the one you’re copying?" => {
+                Some("Já existe uma pasta com o nome “%s” nesta localização. Deseja substituí-la pela pasta que você está copiando?")
+            }
+            "A folder named “%s” already exists in this location. Do you want to replace it with the one you’re moving?" => {
+                Some("Já existe uma pasta com o nome “%s” nesta localização. Deseja substituí-la pela pasta que você está movendo?")
+            }
+            "An item named “%s” already exists in this location. Do you want to replace it with the one you’re copying?" => {
+                Some("Já existe um item com o nome “%s” nesta localização. Deseja substituí-lo pelo item que você está copiando?")
+            }
+            "An item named “%s” already exists in this location. Do you want to replace it with the one you’re moving?" => {
+                Some("Já existe um item com o nome “%s” nesta localização. Deseja substituí-lo pelo item que você está movendo?")
+            }
             _ => None,
         },
         "es" => match msgid {
@@ -198,6 +211,19 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Uppercase" => Some("MAYÚSCULAS"),
             "items" => Some("elementos"),
             "selected" => Some("seleccionados"),
+            "Apply to All" => Some("Aplicar a todo"),
+            "A folder named “%s” already exists in this location. Do you want to replace it with the one you’re copying?" => {
+                Some("Ya existe una carpeta llamada “%s” en esta ubicación. ¿Deseas reemplazarla por la que estás copiando?")
+            }
+            "A folder named “%s” already exists in this location. Do you want to replace it with the one you’re moving?" => {
+                Some("Ya existe una carpeta llamada “%s” en esta ubicación. ¿Deseas reemplazarla por la que estás moviendo?")
+            }
+            "An item named “%s” already exists in this location. Do you want to replace it with the one you’re copying?" => {
+                Some("Ya existe un elemento llamado “%s” en esta ubicación. ¿Deseas reemplazarlo por el que estás copiando?")
+            }
+            "An item named “%s” already exists in this location. Do you want to replace it with the one you’re moving?" => {
+                Some("Ya existe un elemento llamado “%s” en esta ubicación. ¿Deseas reemplazarlo por el que estás moviendo?")
+            }
             _ => None,
         },
         _ => None,

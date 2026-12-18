@@ -211,8 +211,14 @@ impl TransferBatch {
                 ensure_mutable_path(&src)?;
             }
 
-            let mut dest = self.dest_dir.join(name);
-            if fs::symlink_metadata(&dest).is_ok() {
+            let mut dest = if self.kind == TransferKind::Copy && same_parent {
+                unique_destination(&self.dest_dir, name, src.is_dir())
+            } else {
+                self.dest_dir.join(name)
+            };
+            if !(self.kind == TransferKind::Copy && same_parent)
+                && fs::symlink_metadata(&dest).is_ok()
+            {
                 let action = next_resolution.take().or_else(|| self.apply_all.clone());
                 match action {
                     None => {
@@ -986,7 +992,7 @@ mod tests {
         assert!(!src_file.exists());
         assert_eq!(fs::read(&dst_file).unwrap(), b"new");
 
-        // Same-folder copy also triggers Conflict; Replace is a safe no-op and Rename writes copy.
+        // Same-folder copy automatically duplicates without triggering a conflict.
         let mut same_dir_copy = TransferBatch {
             kind: TransferKind::Copy,
             remaining_sources: vec![dst_file.clone()],
@@ -997,31 +1003,9 @@ mod tests {
             clear_clipboard_on_finish: false,
             tab_id: 1,
         };
-        let conflict = same_dir_copy.advance(None).unwrap();
-        assert!(matches!(conflict, TransferStep::Conflict { .. }));
-
-        let replaced = same_dir_copy.advance(Some(ConflictAction::Replace)).unwrap();
-        assert!(matches!(replaced, TransferStep::Completed));
+        let duplicated = same_dir_copy.advance(None).unwrap();
+        assert!(matches!(duplicated, TransferStep::Completed));
         assert_eq!(fs::read(&dst_file).unwrap(), b"new");
-
-        let mut same_dir_rename = TransferBatch {
-            kind: TransferKind::Copy,
-            remaining_sources: vec![dst_file.clone()],
-            dest_dir: dst.clone(),
-            apply_all: None,
-            affected: Vec::new(),
-            moved_pairs: Vec::new(),
-            clear_clipboard_on_finish: false,
-            tab_id: 1,
-        };
-        assert!(matches!(
-            same_dir_rename.advance(None).unwrap(),
-            TransferStep::Conflict { .. }
-        ));
-        let renamed = same_dir_rename
-            .advance(Some(ConflictAction::Rename("doc (1).txt".to_string())))
-            .unwrap();
-        assert!(matches!(renamed, TransferStep::Completed));
         assert_eq!(fs::read(dst.join("doc (1).txt")).unwrap(), b"new");
 
         let _ = fs::remove_dir_all(&root);

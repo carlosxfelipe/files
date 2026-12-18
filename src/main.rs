@@ -1,6 +1,7 @@
 mod app_state;
 mod assets;
 mod config;
+mod conflict_dialog;
 mod dialogs;
 mod fs_model;
 mod fs_ops;

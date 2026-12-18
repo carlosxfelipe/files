@@ -182,7 +182,7 @@ mod macos_menu {
         position: Point<Pixels>,
         align_right: bool,
         items: Vec<MenuSpecItem>,
-        this: &mut FilesWindow,
+        _this: &mut FilesWindow,
         window: &mut Window,
         cx: &mut Context<FilesWindow>,
     ) {
@@ -193,7 +193,12 @@ mod macos_menu {
             return;
         };
         // SAFETY: GPUI's AppKitWindowHandle.ns_view points to a valid NSView on the main thread.
-        let ns_view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+        let Some(ns_view_retained) =
+            (unsafe { Retained::retain(appkit.ns_view.as_ptr().cast::<NSView>()) })
+        else {
+            return;
+        };
+        let ns_view: &NSView = &ns_view_retained;
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -299,17 +304,31 @@ mod macos_menu {
         };
         let ns_point = NSPoint::new(x, y);
 
-        CLICKED_TAG.with(|c| c.set(None));
-        let _ = menu.popUpMenuPositioningItem_atLocation_inView(None, ns_point, Some(ns_view));
-        let clicked = CLICKED_TAG.with(|c| c.take());
+        let entity = cx.entity();
+        window
+            .spawn(cx, async move |async_win| {
+                CLICKED_TAG.with(|c| c.set(None));
+                let _ = menu.popUpMenuPositioningItem_atLocation_inView(
+                    None,
+                    ns_point,
+                    Some(&ns_view_retained),
+                );
+                let clicked = CLICKED_TAG.with(|c| c.take());
+                drop(target);
 
-        if let Some(idx) = clicked.and_then(|t| usize::try_from(t).ok())
-            && let Some(slot) = callbacks.get_mut(idx)
-            && let Some(cb) = slot.take()
-        {
-            cb(this, window, cx);
-            cx.notify();
-        }
+                if let Some(idx) = clicked.and_then(|t| usize::try_from(t).ok())
+                    && let Some(slot) = callbacks.get_mut(idx)
+                    && let Some(cb) = slot.take()
+                {
+                    let _ = async_win.update(|window, cx| {
+                        let _ = entity.update(cx, |this, cx| {
+                            cb(this, window, cx);
+                            cx.notify();
+                        });
+                    });
+                }
+            })
+            .detach();
     }
 }
 
