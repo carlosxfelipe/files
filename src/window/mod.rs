@@ -48,7 +48,8 @@ use crate::i18n::tr;
 use crate::text_input::TextInput;
 use crate::theme::AdwaitaTheme;
 use crate::thumbnails::{
-    VideoThumbKey, existing_cached_thumbnail, generate_video_thumbnail, video_thumb_key,
+    VideoThumbKey, app_icon_key, existing_cached_thumbnail, generate_app_icon_thumbnail,
+    generate_video_thumbnail, video_thumb_key,
 };
 
 use dialogs::{ConfirmKind, ConflictDialogState, ModalDialog};
@@ -668,17 +669,23 @@ impl FilesWindow {
     }
 
     pub fn enqueue_video_thumbnails(&mut self, cx: &mut Context<Self>) {
-        if !cx.global::<AppState>().settings.show_image_thumbnails {
-            return;
-        }
-        let keys: Vec<VideoThumbKey> = self
+        let show_thumbs = cx.global::<AppState>().settings.show_image_thumbnails;
+        let keys: Vec<(VideoThumbKey, bool)> = self
             .active()
             .visible_entries
             .iter()
-            .filter_map(video_thumb_key)
+            .filter_map(|e| {
+                if let Some(k) = app_icon_key(e) {
+                    Some((k, true))
+                } else if show_thumbs {
+                    video_thumb_key(e).map(|k| (k, false))
+                } else {
+                    None
+                }
+            })
             .collect();
         let mut to_generate = Vec::new();
-        for key in keys {
+        for (key, is_app) in keys {
             if self.video_thumbs.contains_key(&key) || self.video_thumbs_pending.contains(&key) {
                 continue;
             }
@@ -686,7 +693,7 @@ impl FilesWindow {
                 self.video_thumbs.insert(key, Some(cached));
             } else {
                 self.video_thumbs_pending.insert(key.clone());
-                to_generate.push(key);
+                to_generate.push((key, is_app));
             }
         }
         if to_generate.is_empty() {
@@ -696,8 +703,12 @@ impl FilesWindow {
         let (tx, rx) = async_channel::unbounded();
         cx.background_executor()
             .spawn(async move {
-                for key in to_generate {
-                    let thumb = generate_video_thumbnail(&key);
+                for (key, is_app) in to_generate {
+                    let thumb = if is_app {
+                        generate_app_icon_thumbnail(&key)
+                    } else {
+                        generate_video_thumbnail(&key)
+                    };
                     if tx.send((key, thumb)).await.is_err() {
                         break;
                     }

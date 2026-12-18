@@ -40,6 +40,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             }
             "Always Use Location Entry" => Some("Sempre usar barra de endereço editável"),
             "Appearance" => Some("Aparência"),
+            "Applications" => Some("Aplicativos"),
             "Are you sure you want to permanently delete" => {
                 Some("Tem certeza que deseja excluir permanentemente")
             }
@@ -121,6 +122,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             }
             "Always Use Location Entry" => Some("Usar siempre la barra de dirección editable"),
             "Appearance" => Some("Apariencia"),
+            "Applications" => Some("Aplicaciones"),
             "Are you sure you want to permanently delete" => {
                 Some("¿Está seguro de que desea eliminar permanentemente")
             }

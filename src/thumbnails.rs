@@ -181,6 +181,54 @@ fn try_ffmpeg(video_path: &Path, out_png: &Path) -> Option<PathBuf> {
     None
 }
 
+pub fn app_icon_key(entry: &FileEntry) -> Option<VideoThumbKey> {
+    if !entry.is_dir
+        || !entry
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+    {
+        return None;
+    }
+    let mtime_nanos = entry
+        .modified
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    Some((entry.path.clone(), 1, mtime_nanos))
+}
+
+pub fn generate_app_icon_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
+    if let Some(existing) = existing_cached_thumbnail(key) {
+        return Some(existing);
+    }
+    let cache_root = thumbs_cache_dir();
+    fs::create_dir_all(&cache_root).ok()?;
+    let out_png = cached_video_thumbnail_path(key);
+
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
+    use objc2_foundation::{NSDictionary, NSSize, NSString};
+
+    let ws = NSWorkspace::sharedWorkspace();
+    let ns_path = NSString::from_str(&key.0.to_string_lossy());
+    let icon = ws.iconForFile(&ns_path);
+    icon.setSize(NSSize::new(128.0, 128.0));
+
+    let tiff = icon.TIFFRepresentation()?;
+    let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
+    let empty_props = NSDictionary::new();
+    let png_data = unsafe {
+        rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &empty_props)?
+    };
+    let bytes = unsafe { png_data.as_bytes_unchecked() };
+    if bytes.is_empty() {
+        return None;
+    }
+    fs::write(&out_png, bytes).ok()?;
+    Some(out_png)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

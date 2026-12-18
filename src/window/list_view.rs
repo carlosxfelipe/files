@@ -4,6 +4,7 @@ use crate::app_state::{AppState, notify_all_windows_settings};
 use crate::config::{ListColumn, SortBy};
 use crate::fs_model::{PlaceKind, format_size, format_timestamp};
 use crate::i18n::tr;
+use crate::thumbnails::app_icon_key;
 
 use super::{DragFilesPreview, DraggedFiles, FilesWindow};
 
@@ -142,6 +143,8 @@ impl FilesWindow {
             let perm_str = entry.permissions_text.clone();
             let icon_path = theme.themed_icon_path(entry.adwaita_icon_path());
             let drag_icon = icon_path.clone();
+            let app_icon = app_icon_key(&entry)
+                .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()));
             let entry_name = entry.name;
 
             let drag_paths = if is_selected && !selected_all_paths.is_empty() {
@@ -261,7 +264,15 @@ impl FilesWindow {
                             .flex()
                             .items_center()
                             .gap_2p5()
-                            .child(img(icon_path).size(px(20.0)))
+                            .child(
+                                if let Some(app_icon) = app_icon {
+                                    img(app_icon)
+                                        .size(px(20.0))
+                                        .object_fit(gpui::ObjectFit::Contain)
+                                } else {
+                                    img(icon_path).size(px(20.0))
+                                },
+                            )
                             .child(
                                 div()
                                     .text_sm()

@@ -3,7 +3,7 @@ use gpui::{AnimationExt, Context, MouseButton, SharedString, div, img, prelude::
 use crate::app_state::AppState;
 use crate::fs_model::{FileEntry, PlaceKind, format_size};
 use crate::i18n::tr;
-use crate::thumbnails::video_thumb_key;
+use crate::thumbnails::{app_icon_key, video_thumb_key};
 
 use super::{DragFilesPreview, DraggedFiles, FilesWindow};
 
@@ -143,6 +143,8 @@ impl FilesWindow {
         let drop_dir_check = entry_path.clone();
         let drop_dir_target = entry_path.clone();
 
+        let app_icon = app_icon_key(&entry)
+            .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()));
         let video_thumb = if show_thumbs {
             video_thumb_key(&entry)
                 .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
@@ -150,7 +152,12 @@ impl FilesWindow {
             None
         };
 
-        let icon_el = if show_thumbs && entry.is_image_previewable {
+        let icon_el = if let Some(app_icon_path) = app_icon {
+            img(app_icon_path)
+                .size(px(icon_px))
+                .object_fit(gpui::ObjectFit::Contain)
+                .into_any_element()
+        } else if show_thumbs && entry.is_image_previewable {
             div()
                 .size(px(icon_px))
                 .rounded_md()

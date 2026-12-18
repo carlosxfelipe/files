@@ -37,6 +37,11 @@ impl FilesWindow {
         ];
 
         for (icon, label, opt_path) in [
+            (
+                "icons/apps.svg",
+                tr("Applications"),
+                Some(PathBuf::from("/Applications")).filter(|p| p.is_dir()),
+            ),
             ("icons/folder-desktop.svg", tr("Desktop"), dirs.desktop),
             ("icons/folder-documents.svg", tr("Documents"), dirs.documents),
             ("icons/folder-download.svg", tr("Downloads"), dirs.downloads),
@@ -230,26 +235,15 @@ impl FilesWindow {
             .flex_col()
             .child(
                 div()
-                    .pt(top_pad)
-                    .px_4()
-                    .pb_1()
-                    .flex()
-                    .items_center()
-                    .justify_between()
+                    .h(top_pad)
+                    .flex_shrink_0()
                     .on_mouse_down(MouseButton::Left, |event, window, _| {
                         if event.click_count >= 2 {
                             window.zoom_window();
                         } else {
                             window.start_window_move();
                         }
-                    })
-                    .child(
-                        div()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.text_muted)
-                            .child(tr("Quick Access")),
-                    ),
+                    }),
             )
             .child(
                 div()
@@ -260,6 +254,16 @@ impl FilesWindow {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
+                    .child(
+                        div()
+                            .mt_1()
+                            .mb_1()
+                            .px_4()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_muted)
+                            .child(tr("Quick Access")),
+                    )
                     .children(
                         places
                             .into_iter()

@@ -20,8 +20,8 @@ gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["runtime_shaders", "font-kit"] }
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAlert", "NSAppearance", "NSBox", "NSButton", "NSClipView", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSFont", "NSImage", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSProgressIndicator", "NSResponder", "NSScrollView", "NSSegmentedControl", "NSStackView", "NSSwitch", "NSTextField", "NSUserInterfaceLayout", "NSView", "NSWindow", "block2"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSError", "NSFileManager", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAlert", "NSAppearance", "NSBitmapImageRep", "NSBox", "NSButton", "NSClipView", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSFont", "NSImage", "NSImageRep", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSProgressIndicator", "NSResponder", "NSScrollView", "NSSegmentedControl", "NSStackView", "NSSwitch", "NSTextField", "NSUserInterfaceLayout", "NSView", "NSWindow", "NSWorkspace", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
 open = "5.3"
 parking_lot = "0.12"
 raw-window-handle = "0.6"

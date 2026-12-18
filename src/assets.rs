@@ -7,6 +7,10 @@ pub struct FilesAssets;
 
 const ICONS: &[(&str, &[u8])] = &[
     (
+        "icons/apps.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1"/></svg>"#,
+    ),
+    (
         "icons/eject.svg",
         br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M8 3.2L12.6 9H3.4L8 3.2zM3.2 11h9.6a.6.6 0 0 1 0 1.2H3.2a.6.6 0 0 1 0-1.2z"/></svg>"#,
     ),
