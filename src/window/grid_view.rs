@@ -1,4 +1,4 @@
-use gpui::{Context, MouseButton, SharedString, div, img, prelude::*, px, svg};
+use gpui::{AnimationExt, Context, MouseButton, SharedString, div, img, prelude::*, px, svg};
 
 use crate::app_state::AppState;
 use crate::fs_model::{FileEntry, PlaceKind, format_size};
@@ -22,6 +22,15 @@ impl FilesWindow {
                 err.clone(),
                 cx,
             );
+        }
+        if tab.loading && tab.visible_entries.is_empty() {
+            self.visible_item_bounds.borrow_mut().clear();
+            let label = if tab.search_open && !tab.search_query.trim().is_empty() {
+                tr("Searching…")
+            } else {
+                tr("Loading…")
+            };
+            return self.render_loading_state(label);
         }
         if !tab.loading && tab.visible_entries.is_empty() {
             self.visible_item_bounds.borrow_mut().clear();
@@ -334,6 +343,44 @@ impl FilesWindow {
                         .child(sub_label),
                 )
             })
+            .into_any_element()
+    }
+
+    pub(super) fn render_loading_state(&self, label: &str) -> gpui::AnyElement {
+        let theme = &self.theme;
+        div()
+            .id("loading-state")
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_3()
+            .p_8()
+            .child(
+                svg()
+                    .path("icons/spinner.svg")
+                    .size(px(32.0))
+                    .text_color(theme.accent)
+                    .with_animation(
+                        "view-loading-spinner",
+                        gpui::Animation::new(std::time::Duration::from_millis(800))
+                            .repeat()
+                            .with_easing(gpui::linear),
+                        |el, delta| {
+                            el.with_transformation(gpui::Transformation::rotate(
+                                gpui::percentage(delta),
+                            ))
+                        },
+                    ),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme.text_secondary)
+                    .child(label.to_string()),
+            )
             .into_any_element()
     }
 

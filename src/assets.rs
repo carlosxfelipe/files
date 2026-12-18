@@ -7,6 +7,10 @@ pub struct FilesAssets;
 
 const ICONS: &[(&str, &[u8])] = &[
     (
+        "icons/spinner.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-opacity="0.22" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>"#,
+    ),
+    (
         "icons/app.svg",
         include_bytes!("../data/icons/hicolor/scalable/apps/org.gnome.Nautilus.svg"),
     ),

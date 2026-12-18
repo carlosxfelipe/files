@@ -23,6 +23,15 @@ impl FilesWindow {
                 cx,
             );
         }
+        if tab.loading && tab.visible_entries.is_empty() {
+            self.visible_item_bounds.borrow_mut().clear();
+            let label = if tab.search_open && !tab.search_query.trim().is_empty() {
+                tr("Searching…")
+            } else {
+                tr("Loading…")
+            };
+            return self.render_loading_state(label);
+        }
         if !tab.loading && tab.visible_entries.is_empty() {
             self.visible_item_bounds.borrow_mut().clear();
             let title = if tab.search_open && !tab.search_query.trim().is_empty() {

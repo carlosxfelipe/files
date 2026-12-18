@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, Context, CursorStyle, Decorations, MouseButton, ResizeEdge, Tiling, Window,
-    WindowButton, div, prelude::*, px, svg,
+    AnimationExt, AnyElement, Context, CursorStyle, Decorations, MouseButton, ResizeEdge, Tiling,
+    Window, WindowButton, div, prelude::*, px, svg,
 };
 
 use crate::app_state::{AppState, notify_all_windows_settings};
@@ -645,6 +645,7 @@ impl FilesWindow {
 
     pub(super) fn render_search_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
+        let is_loading = self.active().loading;
         div()
             .h(px(40.0))
             .px_3()
@@ -662,6 +663,25 @@ impl FilesWindow {
                     .text_color(theme.text_muted),
             )
             .child(div().flex_1().child(self.search_input.clone()))
+            .when(is_loading, |d| {
+                d.child(
+                    svg()
+                        .path("icons/spinner.svg")
+                        .size(px(14.0))
+                        .text_color(theme.accent)
+                        .with_animation(
+                            "search-bar-spinner",
+                            gpui::Animation::new(std::time::Duration::from_millis(800))
+                                .repeat()
+                                .with_easing(gpui::linear),
+                            |el, delta| {
+                                el.with_transformation(gpui::Transformation::rotate(
+                                    gpui::percentage(delta),
+                                ))
+                            },
+                        ),
+                )
+            })
             .child(
                 div()
                     .id("btn-close-search")
