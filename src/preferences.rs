@@ -1,422 +1,711 @@
-use gpui::{
-    Context, FocusHandle, Focusable, KeyDownEvent, MouseButton, Window, div, prelude::*, px, svg,
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
+use gpui::App;
+use objc2::rc::Retained;
+use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
+use objc2::{MainThreadMarker, class, msg_send, sel};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSBackingStoreType, NSBox, NSBoxType, NSColor, NSControl, NSControlStateValueOff,
+    NSControlStateValueOn, NSFont, NSLayoutAttribute, NSLayoutConstraintOrientation,
+    NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSScrollView, NSSegmentSwitchTracking,
+    NSSegmentedControl, NSStackView, NSStackViewDistribution, NSSwitch, NSTextField,
+    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
 };
+use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
 use crate::app_state::{AppState, notify_all_windows_settings};
-use crate::config::{ClickPolicy, ColorScheme, DateFormat, SortBy, ViewKind};
+use crate::config::{ClickPolicy, ColorScheme, DateFormat, Settings, SortBy, ViewKind};
 use crate::i18n::tr;
-use crate::theme::AdwaitaTheme;
 
-pub struct PreferencesWindow {
-    focus_handle: FocusHandle,
+const TAG_STYLE: isize = 1;
+const TAG_DEFAULT_VIEW: isize = 2;
+const TAG_SHOW_THUMBNAILS: isize = 3;
+const TAG_FOLDERS_FIRST: isize = 4;
+const TAG_SHOW_HIDDEN: isize = 5;
+const TAG_SORT_BY: isize = 6;
+const TAG_CLICK_POLICY: isize = 7;
+const TAG_DATE_FORMAT: isize = 8;
+const TAG_RECURSIVE_SEARCH: isize = 9;
+const TAG_LOCATION_ENTRY: isize = 10;
+const TAG_CONFIRM_DELETE: isize = 11;
+
+#[derive(Debug, Clone, Copy)]
+enum PrefAction {
+    SetColorScheme(ColorScheme),
+    SetDefaultView(ViewKind),
+    SetShowThumbnails(bool),
+    SetFoldersFirst(bool),
+    SetShowHidden(bool),
+    SetSortBy(SortBy),
+    SetClickPolicy(ClickPolicy),
+    SetDateFormat(DateFormat),
+    SetRecursiveSearch(bool),
+    SetAlwaysUseLocationEntry(bool),
+    SetConfirmDeletePermanently(bool),
 }
 
-impl PreferencesWindow {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let focus_handle = cx.focus_handle();
-        focus_handle.focus(window, cx);
-        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-            .detach();
-        Self { focus_handle }
-    }
+struct NativePreferencesControls {
+    window: Retained<NSWindow>,
+    _target: Retained<AnyObject>,
+    style_seg: Retained<NSSegmentedControl>,
+    default_view_seg: Retained<NSSegmentedControl>,
+    show_thumbs_switch: Retained<NSSwitch>,
+    folders_first_switch: Retained<NSSwitch>,
+    show_hidden_switch: Retained<NSSwitch>,
+    sort_by_seg: Retained<NSSegmentedControl>,
+    click_policy_seg: Retained<NSSegmentedControl>,
+    date_format_seg: Retained<NSSegmentedControl>,
+    recursive_search_switch: Retained<NSSwitch>,
+    location_entry_switch: Retained<NSSwitch>,
+    confirm_delete_switch: Retained<NSSwitch>,
+}
 
-    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
-        if event.keystroke.key == "escape" {
-            window.remove_window();
+thread_local! {
+    static PREFS_WINDOW: RefCell<Option<NativePreferencesControls>> = const { RefCell::new(None) };
+    static PREFS_SENDER: RefCell<Option<async_channel::Sender<PrefAction>>> = const { RefCell::new(None) };
+}
+
+static TARGET_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
+static WINDOW_CLASS: OnceLock<&'static AnyClass> = OnceLock::new();
+
+fn target_class() -> &'static AnyClass {
+    TARGET_CLASS.get_or_init(|| {
+        let mut builder = ClassBuilder::new(c"FilesPreferencesTarget", class!(NSObject))
+            .expect("FilesPreferencesTarget class already registered");
+        unsafe {
+            builder.add_method(
+                sel!(controlChanged:),
+                on_control_changed as extern "C" fn(_, Sel, *mut AnyObject),
+            );
         }
+        builder.register()
+    })
+}
+
+fn prefs_window_class() -> &'static AnyClass {
+    WINDOW_CLASS.get_or_init(|| {
+        let mut builder = ClassBuilder::new(c"FilesPreferencesNSWindow", class!(NSWindow))
+            .expect("FilesPreferencesNSWindow class already registered");
+        unsafe {
+            builder.add_method(
+                sel!(cancelOperation:),
+                on_cancel_operation as extern "C" fn(_, Sel, *mut AnyObject),
+            );
+        }
+        builder.register()
+    })
+}
+
+extern "C" fn on_cancel_operation(this: &AnyObject, _cmd: Sel, _sender: *mut AnyObject) {
+    let _: () = unsafe { msg_send![this, close] };
+}
+
+extern "C" fn on_control_changed(_this: &AnyObject, _cmd: Sel, sender: *mut AnyObject) {
+    if sender.is_null() {
+        return;
     }
-}
-
-impl Focusable for PreferencesWindow {
-    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
-fn render_toggle(
-    id: &'static str,
-    checked: bool,
-    theme: &AdwaitaTheme,
-    on_click: impl Fn(&mut PreferencesWindow, &mut Window, &mut Context<PreferencesWindow>) + 'static,
-    cx: &mut Context<PreferencesWindow>,
-) -> impl IntoElement {
-    let track_bg = if checked {
-        theme.accent
-    } else {
-        theme.text.opacity(0.22)
-    };
-    div()
-        .id(id)
-        .cursor_pointer()
-        .w(px(40.0))
-        .h(px(22.0))
-        .rounded_full()
-        .bg(track_bg)
-        .p(px(2.0))
-        .flex()
-        .items_center()
-        .when(checked, |d| d.justify_end())
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| on_click(this, window, cx)))
-        .child(
-            div()
-                .size(px(18.0))
-                .rounded_full()
-                .bg(gpui::white())
-                .shadow_sm(),
-        )
-}
-
-fn render_segmented<T: Copy + PartialEq + 'static>(
-    id_prefix: &'static str,
-    options: &[(T, &'static str)],
-    current: T,
-    theme: &AdwaitaTheme,
-    on_pick: impl Fn(T, &mut AppState) + Copy + 'static,
-    cx: &mut Context<PreferencesWindow>,
-) -> impl IntoElement {
-    div()
-        .rounded_md()
-        .bg(theme.text.opacity(0.07))
-        .p(px(2.0))
-        .flex()
-        .items_center()
-        .gap(px(2.0))
-        .children(options.iter().enumerate().map(|(i, &(val, label))| {
-            let active = val == current;
-            div()
-                .id((id_prefix, i))
-                .cursor_pointer()
-                .px_2p5()
-                .py(px(4.0))
-                .rounded(px(5.0))
-                .text_xs()
-                .font_weight(if active {
-                    gpui::FontWeight::SEMIBOLD
-                } else {
-                    gpui::FontWeight::NORMAL
-                })
-                .bg(if active {
-                    theme.elevated_bg
-                } else {
-                    gpui::transparent_black()
-                })
-                .text_color(if active {
-                    theme.text
-                } else {
-                    theme.text_secondary
-                })
-                .when(active, |d| d.shadow_sm())
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    on_pick(val, cx.global_mut::<AppState>());
-                    notify_all_windows_settings(cx);
-                }))
-                .child(label)
-        }))
-}
-
-impl Render for PreferencesWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let settings = cx.global::<AppState>().settings.clone();
-        let theme = cx.global::<AppState>().theme_for(window.appearance());
-
-        let section = |title: &'static str, content: gpui::Div| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .text_color(theme.text_muted)
-                        .child(title),
-                )
-                .child(
-                    content
-                        .rounded_lg()
-                        .bg(theme.card_bg)
-                        .border_1()
-                        .border_color(theme.border)
-                        .flex()
-                        .flex_col(),
-                )
-        };
-
-        let row = |title: &'static str,
-                   subtitle: Option<&'static str>,
-                   control: gpui::AnyElement,
-                   first: bool| {
-            let mut d = div()
-                .px_3p5()
-                .py_2p5()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3();
-            if !first {
-                d = d.border_t_1().border_color(theme.subtle_border);
+    let tag: isize = unsafe { msg_send![sender, tag] };
+    let action = match tag {
+        TAG_STYLE => {
+            let idx: isize = unsafe { msg_send![sender, selectedSegment] };
+            match idx {
+                0 => Some(PrefAction::SetColorScheme(ColorScheme::System)),
+                1 => Some(PrefAction::SetColorScheme(ColorScheme::Light)),
+                2 => Some(PrefAction::SetColorScheme(ColorScheme::Dark)),
+                _ => None,
             }
-            d.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(div().text_sm().child(title))
-                    .when_some(subtitle, |d, sub| {
-                        d.child(div().text_xs().text_color(theme.text_muted).child(sub))
-                    }),
-            )
-            .child(control)
-        };
+        }
+        TAG_DEFAULT_VIEW => {
+            let idx: isize = unsafe { msg_send![sender, selectedSegment] };
+            match idx {
+                0 => Some(PrefAction::SetDefaultView(ViewKind::Grid)),
+                1 => Some(PrefAction::SetDefaultView(ViewKind::List)),
+                _ => None,
+            }
+        }
+        TAG_SHOW_THUMBNAILS => {
+            let state: isize = unsafe { msg_send![sender, state] };
+            Some(PrefAction::SetShowThumbnails(state == NSControlStateValueOn))
+        }
+        TAG_FOLDERS_FIRST => {
+            let state: isize = unsafe { msg_send![sender, state] };
+            Some(PrefAction::SetFoldersFirst(state == NSControlStateValueOn))
+        }
+        TAG_SHOW_HIDDEN => {
+            let state: isize = unsafe { msg_send![sender, state] };
+            Some(PrefAction::SetShowHidden(state == NSControlStateValueOn))
+        }
+        TAG_SORT_BY => {
+            let idx: isize = unsafe { msg_send![sender, selectedSegment] };
+            match idx {
+                0 => Some(PrefAction::SetSortBy(SortBy::Name)),
+                1 => Some(PrefAction::SetSortBy(SortBy::Size)),
+                2 => Some(PrefAction::SetSortBy(SortBy::Type)),
+                3 => Some(PrefAction::SetSortBy(SortBy::Modified)),
+                _ => None,
+            }
+        }
+        TAG_CLICK_POLICY => {
+            let idx: isize = unsafe { msg_send![sender, selectedSegment] };
+            match idx {
+                0 => Some(PrefAction::SetClickPolicy(ClickPolicy::Single)),
+                1 => Some(PrefAction::SetClickPolicy(ClickPolicy::Double)),
+                _ => None,
+            }
+        }
+        TAG_DATE_FORMAT => {
+            let idx: isize = unsafe { msg_send![sender, selectedSegment] };
+            match idx {
+                0 => Some(PrefAction::SetDateFormat(DateFormat::Simple)),
+                1 => Some(PrefAction::SetDateFormat(DateFormat::Detailed)),
+                _ => None,
+            }
+        }
+        TAG_RECURSIVE_SEARCH => {
+            let state: isize = unsafe { msg_send![sender, state] };
+            Some(PrefAction::SetRecursiveSearch(state == NSControlStateValueOn))
+        }
+        TAG_LOCATION_ENTRY => {
+            let state: isize = unsafe { msg_send![sender, state] };
+            Some(PrefAction::SetAlwaysUseLocationEntry(
+                state == NSControlStateValueOn,
+            ))
+        }
+        TAG_CONFIRM_DELETE => {
+            let state: isize = unsafe { msg_send![sender, state] };
+            Some(PrefAction::SetConfirmDeletePermanently(
+                state == NSControlStateValueOn,
+            ))
+        }
+        _ => None,
+    };
 
-        div()
-            .id("prefs-root")
-            .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(Self::on_key_down))
-            .size_full()
-            .bg(theme.window_bg)
-            .text_color(theme.text)
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .h(px(46.0))
-                    .px_4()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .bg(theme.headerbar_bg)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .child(
-                        svg()
-                            .path("icons/menu.svg")
-                            .size(px(14.0))
-                            .text_color(theme.text_secondary),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(tr("Preferences")),
-                    ),
-            )
-            .child(
-                div()
-                    .id("prefs-scroll")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .p_5()
-                    .flex()
-                    .flex_col()
-                    .gap_5()
-                    .child(section(
-                        tr("Appearance"),
-                        div()
-                            .child(row(
-                                tr("Style"),
-                                None,
-                                render_segmented(
-                                    "pref-scheme",
-                                    &[
-                                        (ColorScheme::System, tr("System")),
-                                        (ColorScheme::Light, tr("Light")),
-                                        (ColorScheme::Dark, tr("Dark")),
-                                    ],
-                                    settings.color_scheme,
-                                    &theme,
-                                    |val, st| st.settings.color_scheme = val,
-                                    cx,
-                                )
-                                .into_any_element(),
-                                true,
-                            ))
-                            .child(row(
-                                tr("Default View"),
-                                None,
-                                render_segmented(
-                                    "pref-view",
-                                    &[
-                                        (ViewKind::Grid, tr("Grid")),
-                                        (ViewKind::List, tr("List")),
-                                    ],
-                                    settings.default_view,
-                                    &theme,
-                                    |val, st| st.settings.default_view = val,
-                                    cx,
-                                )
-                                .into_any_element(),
-                                false,
-                            ))
-                            .child(row(
-                                tr("Show Thumbnails"),
-                                Some(tr("Preview image files directly in Grid View")),
-                                render_toggle(
-                                    "pref-thumbs",
-                                    settings.show_image_thumbnails,
-                                    &theme,
-                                    |_, _, cx| {
-                                        let s = &mut cx.global_mut::<AppState>().settings;
-                                        s.show_image_thumbnails = !s.show_image_thumbnails;
-                                        notify_all_windows_settings(cx);
-                                    },
-                                    cx,
-                                )
-                                .into_any_element(),
-                                false,
-                            )),
-                    ))
-                    .child(section(
-                        tr("General"),
-                        div()
-                            .child(row(
-                                tr("Sort Folders Before Files"),
-                                None,
-                                render_toggle(
-                                    "pref-folders-first",
-                                    settings.folders_first,
-                                    &theme,
-                                    |_, _, cx| {
-                                        let s = &mut cx.global_mut::<AppState>().settings;
-                                        s.folders_first = !s.folders_first;
-                                        notify_all_windows_settings(cx);
-                                    },
-                                    cx,
-                                )
-                                .into_any_element(),
-                                true,
-                            ))
-                            .child(row(
-                                tr("Show Hidden Files"),
-                                None,
-                                render_toggle(
-                                    "pref-hidden",
-                                    settings.show_hidden,
-                                    &theme,
-                                    |_, _, cx| {
-                                        let s = &mut cx.global_mut::<AppState>().settings;
-                                        s.show_hidden = !s.show_hidden;
-                                        notify_all_windows_settings(cx);
-                                    },
-                                    cx,
-                                )
-                                .into_any_element(),
-                                false,
-                            ))
-                            .child(row(
-                                tr("Default Sort Order"),
-                                None,
-                                render_segmented(
-                                    "pref-sort",
-                                    &[
-                                        (SortBy::Name, tr("Name")),
-                                        (SortBy::Size, tr("Size")),
-                                        (SortBy::Type, tr("Type")),
-                                        (SortBy::Modified, tr("Modified")),
-                                    ],
-                                    settings.sort_by,
-                                    &theme,
-                                    |val, st| st.settings.sort_by = val,
-                                    cx,
-                                )
-                                .into_any_element(),
-                                false,
-                            ))
-                            .child(row(
-                                tr("Action to Open Items"),
-                                None,
-                                render_segmented(
-                                    "pref-click",
-                                    &[
-                                        (ClickPolicy::Single, tr("Single Click")),
-                                        (ClickPolicy::Double, tr("Double Click")),
-                                    ],
-                                    settings.click_policy,
-                                    &theme,
-                                    |val, st| st.settings.click_policy = val,
-                                    cx,
-                                )
-                                .into_any_element(),
-                                false,
-                            ))
-                            .child(row(
-                                tr("Date and Time Format"),
-                                None,
-                                render_segmented(
-                                    "pref-date",
-                                    &[
-                                        (DateFormat::Simple, tr("Simple")),
-                                        (DateFormat::Detailed, tr("Detailed")),
-                                    ],
-                                    settings.date_format,
-                                    &theme,
-                                    |val, st| st.settings.date_format = val,
-                                    cx,
-                                )
-                                .into_any_element(),
-                                false,
-                            )),
-                    ))
-                    .child(section(
-                        tr("Search and Behavior"),
-                        div()
-                            .child(row(
-                                tr("Search in Subfolders"),
-                                None,
-                                render_toggle(
-                                    "pref-recursive",
-                                    settings.recursive_search,
-                                    &theme,
-                                    |_, _, cx| {
-                                        let s = &mut cx.global_mut::<AppState>().settings;
-                                        s.recursive_search = !s.recursive_search;
-                                        notify_all_windows_settings(cx);
-                                    },
-                                    cx,
-                                )
-                                .into_any_element(),
-                                true,
-                            ))
-                            .child(row(
-                                tr("Always Use Location Entry"),
-                                Some(tr("Show editable path bar instead of breadcrumb buttons")),
-                                render_toggle(
-                                    "pref-location-entry",
-                                    settings.always_use_location_entry,
-                                    &theme,
-                                    |_, _, cx| {
-                                        let s = &mut cx.global_mut::<AppState>().settings;
-                                        s.always_use_location_entry =
-                                            !s.always_use_location_entry;
-                                        notify_all_windows_settings(cx);
-                                    },
-                                    cx,
-                                )
-                                .into_any_element(),
-                                false,
-                            ))
-                            .child(row(
-                                tr("Confirm Permanent Deletion"),
-                                None,
-                                render_toggle(
-                                    "pref-confirm-del",
-                                    settings.confirm_delete_permanently,
-                                    &theme,
-                                    |_, _, cx| {
-                                        let s = &mut cx.global_mut::<AppState>().settings;
-                                        s.confirm_delete_permanently =
-                                            !s.confirm_delete_permanently;
-                                        notify_all_windows_settings(cx);
-                                    },
-                                    cx,
-                                )
-                                .into_any_element(),
-                                false,
-                            )),
-                    )),
-            )
+    if let Some(action) = action {
+        PREFS_SENDER.with(|cell| {
+            if let Some(tx) = cell.borrow().as_ref() {
+                let _ = tx.try_send(action);
+            }
+        });
     }
+}
+
+fn apply_action(action: PrefAction, settings: &mut Settings) {
+    match action {
+        PrefAction::SetColorScheme(v) => settings.color_scheme = v,
+        PrefAction::SetDefaultView(v) => settings.default_view = v,
+        PrefAction::SetShowThumbnails(v) => settings.show_image_thumbnails = v,
+        PrefAction::SetFoldersFirst(v) => settings.folders_first = v,
+        PrefAction::SetShowHidden(v) => settings.show_hidden = v,
+        PrefAction::SetSortBy(v) => settings.sort_by = v,
+        PrefAction::SetClickPolicy(v) => settings.click_policy = v,
+        PrefAction::SetDateFormat(v) => settings.date_format = v,
+        PrefAction::SetRecursiveSearch(v) => settings.recursive_search = v,
+        PrefAction::SetAlwaysUseLocationEntry(v) => settings.always_use_location_entry = v,
+        PrefAction::SetConfirmDeletePermanently(v) => settings.confirm_delete_permanently = v,
+    }
+}
+
+fn apply_window_appearance(window: &NSWindow, scheme: ColorScheme) {
+    let appearance = match scheme {
+        ColorScheme::System => None,
+        ColorScheme::Light => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua }),
+        ColorScheme::Dark => NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }),
+    };
+    window.setAppearance(appearance.as_deref());
+}
+
+fn set_switch_state(sw: &NSSwitch, checked: bool) {
+    sw.setState(if checked {
+        NSControlStateValueOn
+    } else {
+        NSControlStateValueOff
+    });
+}
+
+fn sync_controls(controls: &NativePreferencesControls, settings: &Settings) {
+    apply_window_appearance(&controls.window, settings.color_scheme);
+
+    controls.style_seg.setSelectedSegment(match settings.color_scheme {
+        ColorScheme::System => 0,
+        ColorScheme::Light => 1,
+        ColorScheme::Dark => 2,
+    });
+    controls.default_view_seg.setSelectedSegment(match settings.default_view {
+        ViewKind::Grid => 0,
+        ViewKind::List => 1,
+    });
+    set_switch_state(&controls.show_thumbs_switch, settings.show_image_thumbnails);
+
+    set_switch_state(&controls.folders_first_switch, settings.folders_first);
+    set_switch_state(&controls.show_hidden_switch, settings.show_hidden);
+    controls.sort_by_seg.setSelectedSegment(match settings.sort_by {
+        SortBy::Name => 0,
+        SortBy::Size => 1,
+        SortBy::Type => 2,
+        SortBy::Modified => 3,
+    });
+    controls.click_policy_seg.setSelectedSegment(match settings.click_policy {
+        ClickPolicy::Single => 0,
+        ClickPolicy::Double => 1,
+    });
+    controls.date_format_seg.setSelectedSegment(match settings.date_format {
+        DateFormat::Simple => 0,
+        DateFormat::Detailed => 1,
+    });
+
+    set_switch_state(&controls.recursive_search_switch, settings.recursive_search);
+    set_switch_state(&controls.location_entry_switch, settings.always_use_location_entry);
+    set_switch_state(
+        &controls.confirm_delete_switch,
+        settings.confirm_delete_permanently,
+    );
+}
+
+fn make_switch(
+    tag: isize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSSwitch> {
+    let sw = NSSwitch::new(mtm);
+    sw.setTag(tag);
+    unsafe {
+        sw.setTarget(Some(target));
+        sw.setAction(Some(sel!(controlChanged:)));
+    }
+    sw.setContentHuggingPriority_forOrientation(
+        NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    sw
+}
+
+fn make_segmented(
+    labels: &[&str],
+    tag: isize,
+    target: &AnyObject,
+    mtm: MainThreadMarker,
+) -> Retained<NSSegmentedControl> {
+    let ns_labels: Vec<Retained<NSString>> = labels.iter().map(|s| NSString::from_str(s)).collect();
+    let refs: Vec<&NSString> = ns_labels.iter().map(|s| s.as_ref()).collect();
+    let labels_array = NSArray::from_slice(&refs);
+    let seg = unsafe {
+        NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
+            &labels_array,
+            NSSegmentSwitchTracking::SelectOne,
+            Some(target),
+            Some(sel!(controlChanged:)),
+            mtm,
+        )
+    };
+    seg.setTag(tag);
+    seg.setContentHuggingPriority_forOrientation(
+        NSLayoutPriorityRequired,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    seg
+}
+
+fn make_label(text: &str, font: &NSFont, color: &NSColor, mtm: MainThreadMarker) -> Retained<NSTextField> {
+    let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
+    label.setFont(Some(font));
+    label.setTextColor(Some(color));
+    label
+}
+
+fn make_row(
+    title: &str,
+    subtitle: Option<&str>,
+    control: &NSControl,
+    mtm: MainThreadMarker,
+) -> Retained<NSStackView> {
+    let row = NSStackView::new(mtm);
+    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    row.setAlignment(NSLayoutAttribute::CenterY);
+    row.setSpacing(12.0);
+    row.setEdgeInsets(NSEdgeInsets {
+        top: 10.0,
+        left: 14.0,
+        bottom: 10.0,
+        right: 14.0,
+    });
+
+    let text_col = NSStackView::new(mtm);
+    text_col.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    text_col.setAlignment(NSLayoutAttribute::Leading);
+    text_col.setSpacing(2.0);
+
+    let title_font = NSFont::systemFontOfSize(13.0);
+    let title_color = NSColor::labelColor();
+    let title_label = make_label(title, &title_font, &title_color, mtm);
+    title_label.setContentCompressionResistancePriority_forOrientation(
+        NSLayoutPriorityDefaultLow,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+    text_col.addArrangedSubview(&title_label);
+
+    if let Some(sub) = subtitle {
+        let sub_font = NSFont::systemFontOfSize(11.0);
+        let sub_color = NSColor::secondaryLabelColor();
+        let sub_label = make_label(sub, &sub_font, &sub_color, mtm);
+        sub_label.setContentCompressionResistancePriority_forOrientation(
+            NSLayoutPriorityDefaultLow,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        text_col.addArrangedSubview(&sub_label);
+    }
+
+    let spacer = NSView::new(mtm);
+    spacer.setContentHuggingPriority_forOrientation(1.0, NSLayoutConstraintOrientation::Horizontal);
+    spacer.setContentCompressionResistancePriority_forOrientation(
+        1.0,
+        NSLayoutConstraintOrientation::Horizontal,
+    );
+
+    row.addArrangedSubview(&text_col);
+    row.addArrangedSubview(&spacer);
+    row.addArrangedSubview(control);
+    row
+}
+
+fn make_separator(mtm: MainThreadMarker) -> Retained<NSView> {
+    let container = NSView::new(mtm);
+    container.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    let sep = NSBox::new(mtm);
+    sep.setBoxType(NSBoxType::Separator);
+    sep.setTranslatesAutoresizingMaskIntoConstraints(false);
+    container.addSubview(&sep);
+
+    sep.leadingAnchor()
+        .constraintEqualToAnchor_constant(&container.leadingAnchor(), 14.0)
+        .setActive(true);
+    sep.trailingAnchor()
+        .constraintEqualToAnchor_constant(&container.trailingAnchor(), -14.0)
+        .setActive(true);
+    sep.topAnchor()
+        .constraintEqualToAnchor(&container.topAnchor())
+        .setActive(true);
+    sep.bottomAnchor()
+        .constraintEqualToAnchor(&container.bottomAnchor())
+        .setActive(true);
+
+    container
+}
+
+fn make_section(title: &str, rows: &[Retained<NSStackView>], mtm: MainThreadMarker) -> Retained<NSStackView> {
+    let section = NSStackView::new(mtm);
+    section.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    section.setAlignment(NSLayoutAttribute::Leading);
+    section.setSpacing(6.0);
+
+    let header_container = NSView::new(mtm);
+    header_container.setTranslatesAutoresizingMaskIntoConstraints(false);
+    let header_font = NSFont::boldSystemFontOfSize(12.0);
+    let header_color = NSColor::secondaryLabelColor();
+    let header = make_label(title, &header_font, &header_color, mtm);
+    header.setTranslatesAutoresizingMaskIntoConstraints(false);
+    header_container.addSubview(&header);
+
+    header.leadingAnchor()
+        .constraintEqualToAnchor_constant(&header_container.leadingAnchor(), 4.0)
+        .setActive(true);
+    header.trailingAnchor()
+        .constraintLessThanOrEqualToAnchor(&header_container.trailingAnchor())
+        .setActive(true);
+    header.topAnchor()
+        .constraintEqualToAnchor(&header_container.topAnchor())
+        .setActive(true);
+    header.bottomAnchor()
+        .constraintEqualToAnchor(&header_container.bottomAnchor())
+        .setActive(true);
+
+    let card = NSBox::new(mtm);
+    card.setBoxType(NSBoxType::Primary);
+    card.setContentViewMargins(NSSize::new(0.0, 0.0));
+    card.setTitlePosition(objc2_app_kit::NSTitlePosition::NoTitle);
+    card.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    let card_stack = NSStackView::new(mtm);
+    card_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    card_stack.setAlignment(NSLayoutAttribute::Leading);
+    card_stack.setDistribution(NSStackViewDistribution::Fill);
+    card_stack.setSpacing(0.0);
+    card_stack.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    for (idx, row) in rows.iter().enumerate() {
+        if idx > 0 {
+            let sep = make_separator(mtm);
+            card_stack.addArrangedSubview(&sep);
+            let sw = sep.widthAnchor().constraintEqualToAnchor(&card_stack.widthAnchor());
+            sw.setActive(true);
+        }
+        card_stack.addArrangedSubview(row);
+        let rw = row.widthAnchor().constraintEqualToAnchor(&card_stack.widthAnchor());
+        rw.setActive(true);
+    }
+
+    if let Some(card_content) = card.contentView() {
+        card_content.addSubview(&card_stack);
+        card_stack
+            .leadingAnchor()
+            .constraintEqualToAnchor(&card_content.leadingAnchor())
+            .setActive(true);
+        card_stack
+            .trailingAnchor()
+            .constraintEqualToAnchor(&card_content.trailingAnchor())
+            .setActive(true);
+        card_stack
+            .topAnchor()
+            .constraintEqualToAnchor(&card_content.topAnchor())
+            .setActive(true);
+        card_stack
+            .bottomAnchor()
+            .constraintEqualToAnchor(&card_content.bottomAnchor())
+            .setActive(true);
+    }
+
+    section.addArrangedSubview(&header_container);
+    section.addArrangedSubview(&card);
+
+    let cw = card.widthAnchor().constraintEqualToAnchor(&section.widthAnchor());
+    cw.setActive(true);
+
+    section
+}
+
+fn build_native_preferences_window(
+    settings: &Settings,
+    mtm: MainThreadMarker,
+) -> NativePreferencesControls {
+    let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(560.0, 580.0));
+    let style = NSWindowStyleMask::Titled
+        | NSWindowStyleMask::Closable
+        | NSWindowStyleMask::Miniaturizable
+        | NSWindowStyleMask::Resizable;
+
+    let window: Retained<NSWindow> = unsafe {
+        let alloc: *mut AnyObject = msg_send![prefs_window_class(), alloc];
+        let raw: *mut NSWindow = msg_send![
+            alloc,
+            initWithContentRect: rect,
+            styleMask: style,
+            backing: NSBackingStoreType::Buffered,
+            defer: false
+        ];
+        Retained::from_raw(raw).expect("failed to create NSWindow")
+    };
+    window.setTitle(&NSString::from_str(tr("Preferences")));
+    window.setMinSize(NSSize::new(480.0, 440.0));
+    unsafe {
+        window.setReleasedWhenClosed(false);
+    }
+    window.center();
+
+    let target: Retained<AnyObject> = unsafe { msg_send![target_class(), new] };
+
+    let style_seg = make_segmented(
+        &[tr("System"), tr("Light"), tr("Dark")],
+        TAG_STYLE,
+        &target,
+        mtm,
+    );
+    let default_view_seg = make_segmented(&[tr("Grid"), tr("List")], TAG_DEFAULT_VIEW, &target, mtm);
+    let show_thumbs_switch = make_switch(TAG_SHOW_THUMBNAILS, &target, mtm);
+
+    let folders_first_switch = make_switch(TAG_FOLDERS_FIRST, &target, mtm);
+    let show_hidden_switch = make_switch(TAG_SHOW_HIDDEN, &target, mtm);
+    let sort_by_seg = make_segmented(
+        &[tr("Name"), tr("Size"), tr("Type"), tr("Modified")],
+        TAG_SORT_BY,
+        &target,
+        mtm,
+    );
+    let click_policy_seg = make_segmented(
+        &[tr("Single Click"), tr("Double Click")],
+        TAG_CLICK_POLICY,
+        &target,
+        mtm,
+    );
+    let date_format_seg = make_segmented(
+        &[tr("Simple"), tr("Detailed")],
+        TAG_DATE_FORMAT,
+        &target,
+        mtm,
+    );
+
+    let recursive_search_switch = make_switch(TAG_RECURSIVE_SEARCH, &target, mtm);
+    let location_entry_switch = make_switch(TAG_LOCATION_ENTRY, &target, mtm);
+    let confirm_delete_switch = make_switch(TAG_CONFIRM_DELETE, &target, mtm);
+
+    let appearance_section = make_section(
+        tr("Appearance"),
+        &[
+            make_row(tr("Style"), None, &style_seg, mtm),
+            make_row(tr("Default View"), None, &default_view_seg, mtm),
+            make_row(
+                tr("Show Thumbnails"),
+                Some(tr("Preview image files directly in Grid View")),
+                &show_thumbs_switch,
+                mtm,
+            ),
+        ],
+        mtm,
+    );
+
+    let general_section = make_section(
+        tr("General"),
+        &[
+            make_row(tr("Sort Folders Before Files"), None, &folders_first_switch, mtm),
+            make_row(tr("Show Hidden Files"), None, &show_hidden_switch, mtm),
+            make_row(tr("Default Sort Order"), None, &sort_by_seg, mtm),
+            make_row(tr("Action to Open Items"), None, &click_policy_seg, mtm),
+            make_row(tr("Date and Time Format"), None, &date_format_seg, mtm),
+        ],
+        mtm,
+    );
+
+    let search_section = make_section(
+        tr("Search and Behavior"),
+        &[
+            make_row(tr("Search in Subfolders"), None, &recursive_search_switch, mtm),
+            make_row(
+                tr("Always Use Location Entry"),
+                Some(tr("Show editable path bar instead of breadcrumb buttons")),
+                &location_entry_switch,
+                mtm,
+            ),
+            make_row(
+                tr("Confirm Permanent Deletion"),
+                None,
+                &confirm_delete_switch,
+                mtm,
+            ),
+        ],
+        mtm,
+    );
+
+    let root_stack = NSStackView::new(mtm);
+    root_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    root_stack.setAlignment(NSLayoutAttribute::Leading);
+    root_stack.setSpacing(18.0);
+    root_stack.setEdgeInsets(NSEdgeInsets {
+        top: 20.0,
+        left: 20.0,
+        bottom: 20.0,
+        right: 20.0,
+    });
+    root_stack.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+    root_stack.addArrangedSubview(&appearance_section);
+    root_stack.addArrangedSubview(&general_section);
+    root_stack.addArrangedSubview(&search_section);
+
+    for sec in [&appearance_section, &general_section, &search_section] {
+        let w = sec.widthAnchor().constraintEqualToAnchor_constant(&root_stack.widthAnchor(), -40.0);
+        w.setActive(true);
+    }
+
+    let scroll = NSScrollView::new(mtm);
+    scroll.setHasVerticalScroller(true);
+    scroll.setAutohidesScrollers(true);
+    scroll.setDrawsBackground(false);
+    scroll.setBorderType(objc2_app_kit::NSBorderType::NoBorder);
+    scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+    scroll.setDocumentView(Some(&root_stack));
+
+    let clip_view = scroll.contentView();
+    root_stack
+        .widthAnchor()
+        .constraintEqualToAnchor(&clip_view.widthAnchor())
+        .setActive(true);
+    root_stack
+        .topAnchor()
+        .constraintEqualToAnchor(&clip_view.topAnchor())
+        .setActive(true);
+    root_stack
+        .leadingAnchor()
+        .constraintEqualToAnchor(&clip_view.leadingAnchor())
+        .setActive(true);
+
+    if let Some(content) = window.contentView() {
+        content.addSubview(&scroll);
+        scroll
+            .leadingAnchor()
+            .constraintEqualToAnchor(&content.leadingAnchor())
+            .setActive(true);
+        scroll
+            .trailingAnchor()
+            .constraintEqualToAnchor(&content.trailingAnchor())
+            .setActive(true);
+        scroll
+            .topAnchor()
+            .constraintEqualToAnchor(&content.topAnchor())
+            .setActive(true);
+        scroll
+            .bottomAnchor()
+            .constraintEqualToAnchor(&content.bottomAnchor())
+            .setActive(true);
+    }
+
+    let controls = NativePreferencesControls {
+        window,
+        _target: target,
+        style_seg,
+        default_view_seg,
+        show_thumbs_switch,
+        folders_first_switch,
+        show_hidden_switch,
+        sort_by_seg,
+        click_policy_seg,
+        date_format_seg,
+        recursive_search_switch,
+        location_entry_switch,
+        confirm_delete_switch,
+    };
+    sync_controls(&controls, settings);
+    controls
+}
+
+pub fn open_native_preferences_window(cx: &mut App) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+
+    let needs_channel = PREFS_SENDER.with(|cell| cell.borrow().is_none());
+    if needs_channel {
+        let (tx, rx) = async_channel::unbounded::<PrefAction>();
+        PREFS_SENDER.with(|cell| {
+            *cell.borrow_mut() = Some(tx);
+        });
+        cx.spawn(async move |cx| {
+            while let Ok(action) = rx.recv().await {
+                let _ = cx.update(|cx| {
+                    apply_action(action, &mut cx.global_mut::<AppState>().settings);
+                    notify_all_windows_settings(cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    let settings = cx.global::<AppState>().settings.clone();
+    PREFS_WINDOW.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let controls = guard.get_or_insert_with(|| build_native_preferences_window(&settings, mtm));
+        sync_controls(controls, &settings);
+        if controls.window.isMiniaturized() {
+            controls.window.deminiaturize(None);
+        }
+        controls.window.makeKeyAndOrderFront(None);
+    });
+}
+
+pub fn sync_preferences_window(settings: &Settings) {
+    PREFS_WINDOW.with(|cell| {
+        if let Some(controls) = cell.borrow().as_ref() {
+            sync_controls(controls, settings);
+        }
+    });
 }

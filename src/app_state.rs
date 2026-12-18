@@ -76,9 +76,7 @@ pub struct AppState {
     pub undo_stack: Vec<UndoOp>,
     pub redo_stack: Vec<UndoOp>,
     pub windows: Vec<WeakEntity<FilesWindow>>,
-    pub preferences_window: Option<gpui::WindowHandle<crate::preferences::PreferencesWindow>>,
     pub shortcuts_window: Option<gpui::WindowHandle<crate::dialogs::ShortcutsWindow>>,
-    pub help_window: Option<gpui::WindowHandle<crate::dialogs::HelpWindow>>,
     pub about_window: Option<gpui::WindowHandle<crate::dialogs::AboutWindow>>,
     pub properties_windows: HashMap<PathBuf, gpui::WindowHandle<crate::dialogs::PropertiesWindow>>,
     pub next_window_id: u64,
@@ -96,9 +94,7 @@ impl AppState {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             windows: Vec::new(),
-            preferences_window: None,
             shortcuts_window: None,
-            help_window: None,
             about_window: None,
             properties_windows: HashMap::new(),
             next_window_id: 1,
@@ -146,14 +142,12 @@ pub fn apply_app_appearance(cx: &mut App) {
 
 pub fn refresh_all_windows_theme(cx: &mut App) {
     cx.defer(|cx| {
-        let (weak_windows, prefs, shortcuts, help, about, props) = {
+        let (weak_windows, shortcuts, about, props) = {
             let state = cx.global_mut::<AppState>();
             state.prune_windows();
             (
                 state.windows.clone(),
-                state.preferences_window.clone(),
                 state.shortcuts_window.clone(),
-                state.help_window.clone(),
                 state.about_window.clone(),
                 state.properties_windows.clone(),
             )
@@ -163,18 +157,10 @@ pub fn refresh_all_windows_theme(cx: &mut App) {
                 win.on_settings_updated(cx);
             });
         }
-        if let Some(prefs) = prefs {
-            let _ = prefs.update(cx, |_, _, cx| {
-                cx.notify();
-            });
-        }
+        crate::preferences::sync_preferences_window(&cx.global::<AppState>().settings);
+        crate::help::sync_help_window_appearance(cx.global::<AppState>().settings.color_scheme);
         if let Some(shortcuts) = shortcuts {
             let _ = shortcuts.update(cx, |_, _, cx| {
-                cx.notify();
-            });
-        }
-        if let Some(help) = help {
-            let _ = help.update(cx, |_, _, cx| {
                 cx.notify();
             });
         }
@@ -293,41 +279,7 @@ pub fn activate_and_deminiaturize(window: &mut gpui::Window) {
 }
 
 pub fn open_preferences_window(cx: &mut App) {
-    if let Some(handle) = cx.global::<AppState>().preferences_window.clone()
-        && handle
-            .update(cx, |_, window, _| {
-                activate_and_deminiaturize(window);
-            })
-            .is_ok()
-    {
-        return;
-    }
-    let bounds = Bounds::centered(None, size(px(580.0), px(560.0)), cx);
-    let task = cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(480.0), px(440.0))),
-            kind: WindowKind::Normal,
-            titlebar: Some(gpui::TitlebarOptions {
-                title: None,
-                appears_transparent: true,
-                traffic_light_position: Some(gpui::point(px(14.0), px(15.0))),
-            }),
-            ..base_window_options()
-        },
-        |window, cx| {
-            window.set_window_title(tr("Preferences"));
-            cx.new(|cx| crate::preferences::PreferencesWindow::new(window, cx))
-        },
-    );
-    cx.spawn(async move |cx| {
-        if let Ok(handle) = task.await {
-            let _ = cx.update(|cx| {
-                cx.global_mut::<AppState>().preferences_window = Some(handle);
-            });
-        }
-    })
-    .detach();
+    crate::preferences::open_native_preferences_window(cx);
 }
 
 pub fn open_shortcuts_window(cx: &mut App) {
@@ -364,41 +316,7 @@ pub fn open_shortcuts_window(cx: &mut App) {
 }
 
 pub fn open_help_window(cx: &mut App) {
-    if let Some(handle) = cx.global::<AppState>().help_window.clone()
-        && handle
-            .update(cx, |_, window, _| {
-                activate_and_deminiaturize(window);
-            })
-            .is_ok()
-    {
-        return;
-    }
-    let bounds = Bounds::centered(None, size(px(460.0), px(380.0)), cx);
-    let task = cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            kind: WindowKind::Normal,
-            is_resizable: false,
-            titlebar: Some(gpui::TitlebarOptions {
-                title: None,
-                appears_transparent: true,
-                traffic_light_position: Some(gpui::point(px(14.0), px(15.0))),
-            }),
-            ..base_window_options()
-        },
-        |window, cx| {
-            window.set_window_title(tr("Help"));
-            cx.new(|cx| crate::dialogs::HelpWindow::new(window, cx))
-        },
-    );
-    cx.spawn(async move |cx| {
-        if let Ok(handle) = task.await {
-            let _ = cx.update(|cx| {
-                cx.global_mut::<AppState>().help_window = Some(handle);
-            });
-        }
-    })
-    .detach();
+    crate::help::open_native_help_window(cx);
 }
 
 pub fn open_about_window(cx: &mut App) {

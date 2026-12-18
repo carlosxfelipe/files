@@ -579,8 +579,8 @@ impl FilesWindow {
                     .group("tab-item")
                     .cursor_pointer()
                     .flex_1()
-                    .min_w(px(90.0))
-                    .max_w(px(220.0))
+                    .min_w_0()
+                    .overflow_hidden()
                     .h(px(26.0))
                     .px_2p5()
                     .rounded_md()
@@ -599,6 +599,8 @@ impl FilesWindow {
                     .on_click(cx.listener(move |this, _, _, cx| this.switch_tab(i, cx)))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_xs()
                             .font_weight(if active {
                                 gpui::FontWeight::SEMIBOLD
@@ -616,6 +618,7 @@ impl FilesWindow {
                     .child(
                         div()
                             .id(("tab-close", i))
+                            .flex_shrink_0()
                             .p(px(2.0))
                             .rounded_sm()
                             .hover(|s| s.bg(theme.hover_bg))

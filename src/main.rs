@@ -4,6 +4,7 @@ mod config;
 mod dialogs;
 mod fs_model;
 mod fs_ops;
+mod help;
 mod i18n;
 mod preferences;
 mod quicklook;
