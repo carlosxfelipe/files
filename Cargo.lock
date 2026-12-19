@@ -1134,6 +1134,7 @@ dependencies = [
  "parking_lot",
  "raw-window-handle",
  "regex",
+ "resvg",
  "serde",
  "serde_json",
  "sysinfo",

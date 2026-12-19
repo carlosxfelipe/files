@@ -4,7 +4,6 @@ use crate::app_state::{AppState, notify_all_windows_settings};
 use crate::config::{ListColumn, SortBy};
 use crate::fs_model::{PlaceKind, format_size, format_timestamp};
 use crate::i18n::tr;
-use crate::thumbnails::app_icon_key;
 
 use super::{
     DragFilesPreview, DraggedFiles, FilesWindow, external_drag_payload_for_files,
@@ -60,6 +59,7 @@ impl FilesWindow {
 
         let entries = tab.visible_entries.clone();
         let selected = tab.selected_paths.clone();
+        let custom_icons = cx.global::<AppState>().user_data.custom_folder_icons.clone();
 
         let current_dir = match &tab.place {
             PlaceKind::Directory(p) => Some(p.as_path()),
@@ -108,8 +108,7 @@ impl FilesWindow {
             let perm_str = entry.permissions_text.clone();
             let icon_path = theme.themed_icon_path(entry.adwaita_icon_path());
             let drag_icon = icon_path.clone();
-            let app_icon = app_icon_key(&entry)
-                .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()));
+            let custom_or_app_icon = self.resolve_custom_folder_icon(&entry, &custom_icons);
             let entry_name = entry.name;
 
             let drag_paths = if is_selected && !selected_all_paths.is_empty() {
@@ -221,10 +220,12 @@ impl FilesWindow {
                             .items_center()
                             .gap_2p5()
                             .child(
-                                if let Some(app_icon) = app_icon {
-                                    img(app_icon)
-                                        .size(px(20.0))
-                                        .object_fit(gpui::ObjectFit::Contain)
+                                if let Some((icon_src, contain)) = custom_or_app_icon {
+                                    let mut el = img(icon_src).size(px(20.0));
+                                    if contain {
+                                        el = el.object_fit(gpui::ObjectFit::Contain);
+                                    }
+                                    el
                                 } else {
                                     img(icon_path).size(px(20.0))
                                 },

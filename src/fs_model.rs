@@ -446,7 +446,7 @@ fn format_owner_group(meta: &fs::Metadata) -> (String, String) {
 }
 
 fn is_entry_hidden(_path: &Path, name: &str) -> bool {
-    name.starts_with('.')
+    name.starts_with('.') || name == "Icon\r"
 }
 
 fn classify_extension(ext: &str) -> FileCategory {
@@ -974,5 +974,12 @@ mod tests {
         assert!(entry_tagged.is_macos_tagged);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn macos_finder_icon_file_is_treated_as_hidden() {
+        assert!(is_entry_hidden(Path::new("/tmp/foo/Icon\r"), "Icon\r"));
+        assert!(is_entry_hidden(Path::new("/tmp/.git"), ".git"));
+        assert!(!is_entry_hidden(Path::new("/tmp/Icon.png"), "Icon.png"));
     }
 }

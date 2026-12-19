@@ -199,22 +199,84 @@ pub fn app_icon_key(entry: &FileEntry) -> Option<VideoThumbKey> {
     Some((entry.path.clone(), 1, mtime_nanos))
 }
 
-pub fn generate_app_icon_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
-    if let Some(existing) = existing_cached_thumbnail(key) {
-        return Some(existing);
+pub fn finder_folder_icon_key(entry: &FileEntry) -> Option<VideoThumbKey> {
+    if !entry.is_dir
+        || entry
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+    {
+        return None;
     }
-    let cache_root = thumbs_cache_dir();
-    fs::create_dir_all(&cache_root).ok()?;
-    let out_png = cached_video_thumbnail_path(key);
+    let icon_r = entry.path.join("Icon\r");
+    let meta = fs::metadata(&icon_r).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mtime_nanos = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    Some((entry.path.clone(), meta.len().saturating_add(2), mtime_nanos))
+}
 
-    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
-    use objc2_foundation::{NSDictionary, NSSize, NSString};
+pub fn is_supported_custom_icon_image(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "png"
+                        | "jpg"
+                        | "jpeg"
+                        | "gif"
+                        | "webp"
+                        | "bmp"
+                        | "ico"
+                        | "icns"
+                        | "svg"
+                        | "tiff"
+                        | "tif"
+                        | "heic"
+                )
+            })
+}
 
-    let ws = NSWorkspace::sharedWorkspace();
-    let ns_path = NSString::from_str(&key.0.to_string_lossy());
-    let icon = ws.iconForFile(&ns_path);
+pub fn needs_raster_cache(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "icns" | "svg" | "tiff" | "tif" | "heic"
+            )
+        })
+}
+
+pub fn custom_image_thumb_key(path: &Path) -> Option<VideoThumbKey> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mtime_nanos = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    Some((path.to_path_buf(), meta.len() ^ 0x4943_4f50, mtime_nanos))
+}
+
+fn save_ns_image_as_png(icon: &objc2_app_kit::NSImage, out_png: &Path) -> Option<PathBuf> {
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+    use objc2_foundation::{NSDictionary, NSSize};
+
     icon.setSize(NSSize::new(128.0, 128.0));
-
     let tiff = icon.TIFFRepresentation()?;
     let rep = NSBitmapImageRep::imageRepWithData(&tiff)?;
     let empty_props = NSDictionary::new();
@@ -225,8 +287,73 @@ pub fn generate_app_icon_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
     if bytes.is_empty() {
         return None;
     }
-    fs::write(&out_png, bytes).ok()?;
-    Some(out_png)
+    fs::write(out_png, bytes).ok()?;
+    Some(out_png.to_path_buf())
+}
+
+pub fn generate_app_icon_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
+    if let Some(existing) = existing_cached_thumbnail(key) {
+        return Some(existing);
+    }
+    let cache_root = thumbs_cache_dir();
+    fs::create_dir_all(&cache_root).ok()?;
+    let out_png = cached_video_thumbnail_path(key);
+
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+
+    let ws = NSWorkspace::sharedWorkspace();
+    let ns_path = NSString::from_str(&key.0.to_string_lossy());
+    let icon = ws.iconForFile(&ns_path);
+    save_ns_image_as_png(&icon, &out_png)
+}
+
+fn render_svg_to_png(svg_path: &Path, out_png: &Path) -> Option<PathBuf> {
+    let svg_bytes = fs::read(svg_path).ok()?;
+    let mut opts = resvg::usvg::Options::default();
+    opts.resources_dir = svg_path.parent().map(Path::to_path_buf);
+    let tree = resvg::usvg::Tree::from_data(&svg_bytes, &opts).ok()?;
+    let size = tree.size();
+    let (w, h) = (size.width(), size.height());
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    const TARGET: u32 = 256;
+    let target_f = TARGET as f32;
+    let scale = (target_f / w).min(target_f / h);
+    let dx = (target_f - w * scale) * 0.5;
+    let dy = (target_f - h * scale) * 0.5;
+    let transform = resvg::tiny_skia::Transform::from_scale(scale, scale).post_translate(dx, dy);
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(TARGET, TARGET)?;
+    resvg::render(&tree, transform, &mut pixmap.as_mut());
+    pixmap.save_png(out_png).ok()?;
+    Some(out_png.to_path_buf())
+}
+
+pub fn generate_custom_image_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
+    if let Some(existing) = existing_cached_thumbnail(key) {
+        return Some(existing);
+    }
+    let cache_root = thumbs_cache_dir();
+    fs::create_dir_all(&cache_root).ok()?;
+    let out_png = cached_video_thumbnail_path(key);
+
+    if key
+        .0
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+    {
+        return render_svg_to_png(&key.0, &out_png);
+    }
+
+    use objc2::AnyThread;
+    use objc2_app_kit::NSImage;
+    use objc2_foundation::NSString;
+
+    let ns_path = NSString::from_str(&key.0.to_string_lossy());
+    let image = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)?;
+    save_ns_image_as_png(&image, &out_png)
 }
 
 #[cfg(test)]
@@ -241,5 +368,33 @@ mod tests {
             cached_video_thumbnail_path(&k1),
             cached_video_thumbnail_path(&k2)
         );
+    }
+
+    #[test]
+    fn svg_custom_icon_renders_centered_with_transparent_background() {
+        let dir = std::env::temp_dir().join(format!("files_svg_icon_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let svg_path = dir.join("small.svg");
+        let out_png = dir.join("out.png");
+        // Small 24x24 SVG with centered circle leaving corners transparent
+        fs::write(
+            &svg_path,
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="#2ec27e"/></svg>"##,
+        )
+        .unwrap();
+
+        let produced = render_svg_to_png(&svg_path, &out_png).expect("render svg");
+        let png_bytes = fs::read(&produced).unwrap();
+        let pixmap = resvg::tiny_skia::Pixmap::decode_png(&png_bytes).expect("decode png");
+        assert_eq!(pixmap.width(), 256);
+        assert_eq!(pixmap.height(), 256);
+        let corner = pixmap.pixel(0, 0).unwrap();
+        assert_eq!(corner.alpha(), 0);
+        let center = pixmap.pixel(128, 128).unwrap();
+        assert_eq!(center.alpha(), 255);
+        assert!(center.green() > center.red());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

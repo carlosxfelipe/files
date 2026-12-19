@@ -1,15 +1,24 @@
+use std::path::PathBuf;
+
 use gpui::{
-    Context, FocusHandle, Focusable, KeyDownEvent, MouseButton, WeakEntity, Window, div, img,
-    prelude::*, px, svg,
+    Context, ExternalPaths, FocusHandle, Focusable, KeyDownEvent, MouseButton, PathPromptOptions,
+    WeakEntity, Window, div, img, prelude::*, px, svg,
 };
 
 use crate::app_state::{
     AppState, HELP_REPO_URL, activate_and_deminiaturize, notify_all_windows_user_data,
     spawn_new_window,
 };
+use crate::assets::{ADWAITA_FOLDER_ICONS, resolve_adwaita_folder_icon};
+use crate::config::CustomFolderIcon;
 use crate::fs_model::{FileEntry, PlaceKind, format_size, format_timestamp};
 use crate::fs_ops::calculate_folder_stats;
 use crate::i18n::tr;
+use crate::thumbnails::{
+    app_icon_key, custom_image_thumb_key, existing_cached_thumbnail, finder_folder_icon_key,
+    generate_app_icon_thumbnail, generate_custom_image_thumbnail, is_supported_custom_icon_image,
+    needs_raster_cache,
+};
 use crate::window::FilesWindow;
 
 pub struct ShortcutsWindow {
@@ -259,6 +268,9 @@ pub struct PropertiesWindow {
     entry: FileEntry,
     folder_stats: Option<(u64, usize)>,
     parent_window: Option<WeakEntity<FilesWindow>>,
+    icon_picker_open: bool,
+    cached_icon_png: Option<PathBuf>,
+    icon_error: Option<String>,
 }
 
 fn hide_min_zoom_traffic_lights(window: &mut Window) {
@@ -308,12 +320,17 @@ impl PropertiesWindow {
             .detach();
         }
 
-        Self {
+        let mut this = Self {
             focus_handle,
             entry,
             folder_stats: None,
             parent_window,
-        }
+            icon_picker_open: false,
+            cached_icon_png: None,
+            icon_error: None,
+        };
+        this.refresh_cached_icon(cx);
+        this
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
@@ -330,7 +347,102 @@ impl PropertiesWindow {
             .starred
             .contains(&self.entry.path);
         self.entry.is_starred = in_user_data || self.entry.is_macos_tagged;
+        self.refresh_cached_icon(cx);
         cx.notify();
+    }
+
+    fn refresh_cached_icon(&mut self, cx: &mut Context<Self>) {
+        enum PropsIconTask {
+            MacOs(crate::thumbnails::VideoThumbKey),
+            CustomImage(crate::thumbnails::VideoThumbKey),
+        }
+
+        let custom_icon = cx
+            .global::<AppState>()
+            .user_data
+            .custom_folder_icons
+            .get(&self.entry.path)
+            .cloned();
+
+        let task = if let Some(k) = app_icon_key(&self.entry) {
+            Some(PropsIconTask::MacOs(k))
+        } else if self.entry.is_dir {
+            match custom_icon {
+                Some(CustomFolderIcon::Image(img_path)) if needs_raster_cache(&img_path) => {
+                    custom_image_thumb_key(&img_path).map(PropsIconTask::CustomImage)
+                }
+                Some(_) => None,
+                None => finder_folder_icon_key(&self.entry).map(PropsIconTask::MacOs),
+            }
+        } else {
+            None
+        };
+
+        let Some(task) = task else {
+            self.cached_icon_png = None;
+            return;
+        };
+
+        let (key, is_custom_img) = match task {
+            PropsIconTask::MacOs(k) => (k, false),
+            PropsIconTask::CustomImage(k) => (k, true),
+        };
+        if let Some(existing) = existing_cached_thumbnail(&key) {
+            self.cached_icon_png = Some(existing);
+            return;
+        }
+        self.cached_icon_png = None;
+        cx.spawn(async move |weak, cx| {
+            let png = cx
+                .background_executor()
+                .spawn(async move {
+                    if is_custom_img {
+                        generate_custom_image_thumbnail(&key)
+                    } else {
+                        generate_app_icon_thumbnail(&key)
+                    }
+                })
+                .await;
+            let _ = weak.update(cx, |this, cx| {
+                this.cached_icon_png = png;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn apply_custom_image_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        if !is_supported_custom_icon_image(&path) {
+            self.icon_error = Some(tr("You can only use local images as custom icons.").to_string());
+            cx.notify();
+            return;
+        }
+        self.icon_error = None;
+        cx.global_mut::<AppState>()
+            .user_data
+            .set_custom_folder_icon(self.entry.path.clone(), CustomFolderIcon::Image(path));
+        notify_all_windows_user_data(cx);
+    }
+
+    fn pick_custom_image(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(tr("Select Custom Icon").into()),
+        });
+        cx.spawn(async move |weak, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = weak.update(cx, |this, cx| {
+                this.apply_custom_image_path(path, cx);
+            });
+        })
+        .detach();
     }
 }
 
@@ -342,14 +454,56 @@ impl Focusable for PropertiesWindow {
 
 impl Render for PropertiesWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (theme, date_fmt) = {
+        let (theme, date_fmt, custom_icon) = {
             let state = cx.global::<AppState>();
             (
                 state.theme_for(window.appearance()),
                 state.settings.date_format,
+                state
+                    .user_data
+                    .custom_folder_icons
+                    .get(&self.entry.path)
+                    .cloned(),
             )
         };
         let entry = &self.entry;
+        let is_app_bundle = entry.is_dir
+            && entry
+                .path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("app"));
+        let can_customize_icon = entry.is_dir && !is_app_bundle;
+
+        let (header_icon_src, header_icon_contain): (gpui::ImageSource, bool) = match &custom_icon {
+            Some(CustomFolderIcon::Adwaita(asset)) => {
+                if let Some(static_asset) = resolve_adwaita_folder_icon(asset) {
+                    (theme.themed_icon_path(static_asset).into(), false)
+                } else {
+                    (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
+                }
+            }
+            Some(CustomFolderIcon::Image(img_path)) => {
+                if needs_raster_cache(img_path) {
+                    if let Some(ref cached) = self.cached_icon_png {
+                        (cached.clone().into(), true)
+                    } else {
+                        (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
+                    }
+                } else if img_path.is_file() {
+                    (img_path.clone().into(), true)
+                } else {
+                    (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
+                }
+            }
+            None => {
+                if let Some(ref cached) = self.cached_icon_png {
+                    (cached.clone().into(), true)
+                } else {
+                    (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
+                }
+            }
+        };
         let size_text = if entry.is_dir {
             match self.folder_stats {
                 Some((bytes, count)) => {
@@ -485,10 +639,92 @@ impl Render for PropertiesWindow {
                             .flex_col()
                             .items_center()
                             .gap_1p5()
-                            .child(
-                                img(theme.themed_icon_path(entry.adwaita_icon_path()))
-                                    .size(px(88.0)),
-                            )
+                            .child(if can_customize_icon {
+                                let drop_accent = theme.accent;
+                                let mut icon_img = img(header_icon_src).size(px(88.0));
+                                if header_icon_contain {
+                                    icon_img = icon_img.object_fit(gpui::ObjectFit::Contain);
+                                }
+                                div()
+                                    .id("props-folder-icon")
+                                    .cursor_pointer()
+                                    .relative()
+                                    .p_1p5()
+                                    .rounded_xl()
+                                    .border_1()
+                                    .border_color(if self.icon_picker_open {
+                                        theme.border
+                                    } else {
+                                        gpui::transparent_black()
+                                    })
+                                    .bg(if self.icon_picker_open {
+                                        theme.hover_bg
+                                    } else {
+                                        gpui::transparent_black()
+                                    })
+                                    .hover(|s| s.bg(theme.hover_bg))
+                                    .can_drop(|any, _, _| {
+                                        any.downcast_ref::<ExternalPaths>().is_some_and(|ext| {
+                                            ext.paths().len() == 1
+                                                && is_supported_custom_icon_image(&ext.paths()[0])
+                                        })
+                                    })
+                                    .drag_over::<ExternalPaths>(move |style, _, _, _| {
+                                        style
+                                            .bg(drop_accent.opacity(0.18))
+                                            .border_color(drop_accent)
+                                    })
+                                    .on_drop(cx.listener(|this, ext: &ExternalPaths, _, cx| {
+                                        if ext.paths().len() > 1 {
+                                            this.icon_error = Some(
+                                                tr("Please drop just one image to set a custom icon.")
+                                                    .to_string(),
+                                            );
+                                            cx.notify();
+                                            return;
+                                        }
+                                        if let Some(p) = ext.paths().first() {
+                                            this.apply_custom_image_path(p.clone(), cx);
+                                        }
+                                    }))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.icon_picker_open = !this.icon_picker_open;
+                                        this.icon_error = None;
+                                        cx.notify();
+                                    }))
+                                    .child(icon_img)
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .bottom_1()
+                                            .right_1()
+                                            .size(px(24.0))
+                                            .rounded_full()
+                                            .bg(theme.elevated_bg)
+                                            .border_1()
+                                            .border_color(theme.border)
+                                            .shadow_sm()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(
+                                                svg()
+                                                    .path("icons/edit.svg")
+                                                    .size(px(12.0))
+                                                    .text_color(theme.text_secondary),
+                                            ),
+                                    )
+                                    .into_any_element()
+                            } else {
+                                let mut icon_img = img(header_icon_src).size(px(88.0));
+                                if header_icon_contain {
+                                    icon_img = icon_img.object_fit(gpui::ObjectFit::Contain);
+                                }
+                                icon_img.into_any_element()
+                            })
                             .child(
                                 div()
                                     .mt_1()
@@ -512,6 +748,153 @@ impl Render for PropertiesWindow {
                                     .child(size_text),
                             ),
                     )
+                    .when(can_customize_icon && self.icon_picker_open, |d| {
+                        let folder_path = entry.path.clone();
+                        let has_custom = custom_icon.is_some();
+                        let active_adwaita = match &custom_icon {
+                            Some(CustomFolderIcon::Adwaita(a)) => Some(a.clone()),
+                            _ => None,
+                        };
+                        let icon_err = self.icon_error.clone();
+                        d.child(
+                            div()
+                                .rounded_xl()
+                                .bg(theme.elevated_bg)
+                                .border_1()
+                                .border_color(theme.border)
+                                .p_3()
+                                .flex()
+                                .flex_col()
+                                .gap_2p5()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(theme.text_muted)
+                                        .child(tr("Set Custom Icon")),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap_1p5()
+                                        .children(ADWAITA_FOLDER_ICONS.iter().enumerate().map(
+                                            |(idx, &(asset, _label))| {
+                                                let selected = active_adwaita.as_deref() == Some(asset);
+                                                let fp = folder_path.clone();
+                                                div()
+                                                    .id(("props-icon-opt", idx))
+                                                    .cursor_pointer()
+                                                    .size(px(36.0))
+                                                    .rounded_lg()
+                                                    .border_1()
+                                                    .border_color(if selected {
+                                                        theme.selection_border
+                                                    } else {
+                                                        gpui::transparent_black()
+                                                    })
+                                                    .bg(if selected {
+                                                        theme.selection_bg
+                                                    } else {
+                                                        gpui::transparent_black()
+                                                    })
+                                                    .hover(|s| {
+                                                        if selected {
+                                                            s
+                                                        } else {
+                                                            s.bg(theme.hover_bg)
+                                                        }
+                                                    })
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                        cx.stop_propagation();
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.icon_error = None;
+                                                        cx.global_mut::<AppState>()
+                                                            .user_data
+                                                            .set_custom_folder_icon(
+                                                                fp.clone(),
+                                                                CustomFolderIcon::Adwaita(
+                                                                    asset.to_string(),
+                                                                ),
+                                                            );
+                                                        notify_all_windows_user_data(cx);
+                                                    }))
+                                                    .child(
+                                                        img(theme.themed_icon_path(asset))
+                                                            .size(px(24.0)),
+                                                    )
+                                            },
+                                        )),
+                                )
+                                .when_some(icon_err, |d, err| {
+                                    d.child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.danger)
+                                            .child(err),
+                                    )
+                                })
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap_2()
+                                        .pt_1()
+                                        .child(
+                                            div()
+                                                .id("props-choose-image")
+                                                .cursor_pointer()
+                                                .px_3()
+                                                .py_1p5()
+                                                .rounded_md()
+                                                .bg(theme.accent)
+                                                .hover(|s| s.opacity(0.9))
+                                                .text_xs()
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_color(theme.accent_fg)
+                                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                    cx.stop_propagation();
+                                                })
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.pick_custom_image(cx);
+                                                }))
+                                                .child(tr("Choose Image…")),
+                                        )
+                                        .when(has_custom, |d| {
+                                            let fp = folder_path.clone();
+                                            d.child(
+                                                div()
+                                                    .id("props-reset-icon")
+                                                    .cursor_pointer()
+                                                    .px_3()
+                                                    .py_1p5()
+                                                    .rounded_md()
+                                                    .border_1()
+                                                    .border_color(theme.border)
+                                                    .hover(|s| s.bg(theme.hover_bg))
+                                                    .text_xs()
+                                                    .text_color(theme.text)
+                                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                        cx.stop_propagation();
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.icon_error = None;
+                                                        cx.global_mut::<AppState>()
+                                                            .user_data
+                                                            .clear_custom_folder_icon(&fp);
+                                                        notify_all_windows_user_data(cx);
+                                                    }))
+                                                    .child(tr("Remove Custom Icon")),
+                                            )
+                                        }),
+                                ),
+                        )
+                    })
                     .child(
                         div()
                             .rounded_xl()

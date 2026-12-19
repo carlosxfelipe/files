@@ -31,7 +31,8 @@ use crate::app_state::{
     open_shortcuts_window, spawn_new_window,
 };
 use crate::config::{
-    ClickPolicy, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, ViewKind, home_dir,
+    ClickPolicy, CustomFolderIcon, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
+    ViewKind, home_dir,
 };
 use crate::fs_model::{
     FileEntry, PlaceKind, VolumeInfo, has_macos_folder_tag, list_volumes, load_place_entries,
@@ -48,8 +49,9 @@ use crate::i18n::tr;
 use crate::text_input::TextInput;
 use crate::theme::AdwaitaTheme;
 use crate::thumbnails::{
-    VideoThumbKey, app_icon_key, existing_cached_thumbnail, generate_app_icon_thumbnail,
-    generate_video_thumbnail, video_thumb_key,
+    VideoThumbKey, app_icon_key, custom_image_thumb_key, existing_cached_thumbnail,
+    finder_folder_icon_key, generate_app_icon_thumbnail, generate_custom_image_thumbnail,
+    generate_video_thumbnail, needs_raster_cache, video_thumb_key,
 };
 
 use dialogs::{ConfirmKind, ModalDialog};
@@ -574,6 +576,7 @@ impl FilesWindow {
         if matches!(self.active().place, PlaceKind::Starred | PlaceKind::Recent) {
             self.load_tab_entries(self.active_tab, cx);
         }
+        self.enqueue_video_thumbnails(cx);
         cx.notify();
     }
 
@@ -774,24 +777,89 @@ impl FilesWindow {
         .detach();
     }
 
+    pub(super) fn resolve_custom_folder_icon(
+        &self,
+        entry: &FileEntry,
+        custom_icons: &HashMap<PathBuf, CustomFolderIcon>,
+    ) -> Option<(gpui::ImageSource, bool)> {
+        if let Some(app_icon_path) = app_icon_key(entry)
+            .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
+        {
+            return Some((app_icon_path.into(), true));
+        }
+        if !entry.is_dir {
+            return None;
+        }
+        if let Some(custom) = custom_icons.get(&entry.path) {
+            match custom {
+                CustomFolderIcon::Adwaita(asset) => {
+                    if let Some(static_asset) = crate::assets::resolve_adwaita_folder_icon(asset) {
+                        return Some((self.theme.themed_icon_path(static_asset).into(), false));
+                    }
+                }
+                CustomFolderIcon::Image(img_path) => {
+                    if needs_raster_cache(img_path) {
+                        if let Some(cached) = custom_image_thumb_key(img_path)
+                            .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
+                        {
+                            return Some((cached.into(), true));
+                        }
+                    } else if img_path.is_file() {
+                        return Some((img_path.clone().into(), true));
+                    }
+                }
+            }
+        }
+        if let Some(finder_icon) = finder_folder_icon_key(entry)
+            .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
+        {
+            return Some((finder_icon.into(), true));
+        }
+        None
+    }
+
     pub fn enqueue_video_thumbnails(&mut self, cx: &mut Context<Self>) {
-        let show_thumbs = cx.global::<AppState>().settings.show_image_thumbnails;
-        let keys: Vec<(VideoThumbKey, bool)> = self
+        #[derive(Clone, Copy)]
+        enum ThumbKind {
+            Video,
+            MacOsIcon,
+            CustomImage,
+        }
+
+        let (show_thumbs, custom_icons) = {
+            let st = cx.global::<AppState>();
+            (
+                st.settings.show_image_thumbnails,
+                st.user_data.custom_folder_icons.clone(),
+            )
+        };
+        let keys: Vec<(VideoThumbKey, ThumbKind)> = self
             .active()
             .visible_entries
             .iter()
             .filter_map(|e| {
                 if let Some(k) = app_icon_key(e) {
-                    Some((k, true))
+                    Some((k, ThumbKind::MacOsIcon))
+                } else if e.is_dir {
+                    match custom_icons.get(&e.path) {
+                        Some(CustomFolderIcon::Image(img_path))
+                            if needs_raster_cache(img_path) =>
+                        {
+                            custom_image_thumb_key(img_path)
+                                .map(|k| (k, ThumbKind::CustomImage))
+                        }
+                        Some(_) => None,
+                        None => finder_folder_icon_key(e).map(|k| (k, ThumbKind::MacOsIcon)),
+                    }
                 } else if show_thumbs {
-                    video_thumb_key(e).map(|k| (k, false))
+                    video_thumb_key(e).map(|k| (k, ThumbKind::Video))
                 } else {
                     None
                 }
             })
             .collect();
         let mut to_generate = Vec::new();
-        for (key, is_app) in keys {
+        for (key, kind) in keys {
             if self.video_thumbs.contains_key(&key) || self.video_thumbs_pending.contains(&key) {
                 continue;
             }
@@ -799,7 +867,7 @@ impl FilesWindow {
                 self.video_thumbs.insert(key, Some(cached));
             } else {
                 self.video_thumbs_pending.insert(key.clone());
-                to_generate.push((key, is_app));
+                to_generate.push((key, kind));
             }
         }
         if to_generate.is_empty() {
@@ -809,11 +877,11 @@ impl FilesWindow {
         let (tx, rx) = async_channel::unbounded();
         cx.background_executor()
             .spawn(async move {
-                for (key, is_app) in to_generate {
-                    let thumb = if is_app {
-                        generate_app_icon_thumbnail(&key)
-                    } else {
-                        generate_video_thumbnail(&key)
+                for (key, kind) in to_generate {
+                    let thumb = match kind {
+                        ThumbKind::MacOsIcon => generate_app_icon_thumbnail(&key),
+                        ThumbKind::CustomImage => generate_custom_image_thumbnail(&key),
+                        ThumbKind::Video => generate_video_thumbnail(&key),
                     };
                     if tx.send((key, thumb)).await.is_err() {
                         break;

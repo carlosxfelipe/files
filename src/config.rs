@@ -391,11 +391,20 @@ pub struct Bookmark {
     pub path: PathBuf,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", content = "value")]
+pub enum CustomFolderIcon {
+    Adwaita(String),
+    Image(PathBuf),
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UserDataStore {
     pub bookmarks: Vec<Bookmark>,
     pub starred: HashSet<PathBuf>,
     pub recent: Vec<PathBuf>,
+    pub custom_folder_icons: HashMap<PathBuf, CustomFolderIcon>,
 }
 
 impl UserDataStore {
@@ -465,6 +474,17 @@ impl UserDataStore {
         self.recent.insert(0, path);
         self.recent.truncate(100);
         self.save();
+    }
+
+    pub fn set_custom_folder_icon(&mut self, dir: PathBuf, icon: CustomFolderIcon) {
+        self.custom_folder_icons.insert(dir, icon);
+        self.save();
+    }
+
+    pub fn clear_custom_folder_icon(&mut self, dir: &Path) {
+        if self.custom_folder_icons.remove(dir).is_some() {
+            self.save();
+        }
     }
 }
 
@@ -544,5 +564,35 @@ mod tests {
         let json = serde_json::to_string(&settings).expect("serialize settings");
         let parsed: Settings = serde_json::from_str(&json).expect("deserialize settings");
         assert_eq!(parsed.quick_access, settings.quick_access);
+    }
+
+    #[test]
+    fn custom_folder_icons_default_empty_and_roundtrip() {
+        let mut store: UserDataStore = serde_json::from_str("{}").expect("deserialize empty store");
+        assert!(store.custom_folder_icons.is_empty());
+
+        let dir1 = PathBuf::from("/tmp/folder_one");
+        let dir2 = PathBuf::from("/tmp/folder_two");
+        store.custom_folder_icons.insert(
+            dir1.clone(),
+            CustomFolderIcon::Adwaita("adwaita/places/folder-rust.svg".to_string()),
+        );
+        store.custom_folder_icons.insert(
+            dir2.clone(),
+            CustomFolderIcon::Image(PathBuf::from("/tmp/icon.png")),
+        );
+
+        let json = serde_json::to_string(&store).expect("serialize store");
+        let parsed: UserDataStore = serde_json::from_str(&json).expect("deserialize store");
+        assert_eq!(
+            parsed.custom_folder_icons.get(&dir1),
+            Some(&CustomFolderIcon::Adwaita(
+                "adwaita/places/folder-rust.svg".to_string()
+            ))
+        );
+        assert_eq!(
+            parsed.custom_folder_icons.get(&dir2),
+            Some(&CustomFolderIcon::Image(PathBuf::from("/tmp/icon.png")))
+        );
     }
 }

@@ -342,7 +342,49 @@ const ICONS: &[(&str, &[u8])] = &[
         "icons/play.svg",
         br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M5 3.25l7.75 4.75L5 12.75V3.25z"/></svg>"#,
     ),
+    (
+        "icons/edit.svg",
+        br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="currentColor" d="M11.65 1.85a1.5 1.5 0 0 1 2.12 0l.38.38a1.5 1.5 0 0 1 0 2.12L5.5 13l-3.25.75L3 10.5l8.65-8.65zm1.06 1.06a.25.25 0 0 0-.35 0l-.93.93 1.73 1.73.93-.93a.25.25 0 0 0 0-.35l-.38-.38-.38-.38-.62-.62zM4.2 11.15l-.4 1.05 1.05-.4 7.25-7.25-1.73-1.73-6.17 8.33z"/></svg>"#,
+    ),
 ];
+
+pub const ADWAITA_FOLDER_ICONS: &[(&str, &str)] = &[
+    ("adwaita/places/folder.svg", "Default"),
+    ("adwaita/places/user-home.svg", "Home"),
+    ("adwaita/places/user-desktop.svg", "Desktop"),
+    ("adwaita/places/folder-documents.svg", "Documents"),
+    ("adwaita/places/folder-download.svg", "Downloads"),
+    ("adwaita/places/folder-pictures.svg", "Pictures"),
+    ("adwaita/places/folder-music.svg", "Music"),
+    ("adwaita/places/folder-videos.svg", "Videos"),
+    ("adwaita/places/folder-publicshare.svg", "Public"),
+    ("adwaita/places/folder-templates.svg", "Templates"),
+    ("adwaita/places/folder-applications.svg", "Applications"),
+    ("adwaita/places/folder-projects.svg", "Projects"),
+    ("adwaita/places/folder-android.svg", "Android"),
+    ("adwaita/places/folder-csharp.svg", "C#"),
+    ("adwaita/places/folder-cpp.svg", "C++"),
+    ("adwaita/places/folder-docker.svg", "Docker"),
+    ("adwaita/places/folder-flutter.svg", "Flutter"),
+    ("adwaita/places/folder-git.svg", "Git"),
+    ("adwaita/places/folder-go.svg", "Go"),
+    ("adwaita/places/folder-java.svg", "Java"),
+    ("adwaita/places/folder-js.svg", "JavaScript"),
+    ("adwaita/places/folder-kotlin.svg", "Kotlin"),
+    ("adwaita/places/folder-php.svg", "PHP"),
+    ("adwaita/places/folder-python.svg", "Python"),
+    ("adwaita/places/folder-ruby.svg", "Ruby"),
+    ("adwaita/places/folder-rust.svg", "Rust"),
+    ("adwaita/places/folder-swift.svg", "Swift"),
+    ("adwaita/places/folder-ts.svg", "TypeScript"),
+];
+
+pub fn resolve_adwaita_folder_icon(asset: &str) -> Option<&'static str> {
+    ADWAITA_FOLDER_ICONS
+        .iter()
+        .find(|(path, _)| *path == asset)
+        .map(|(path, _)| *path)
+}
 
 fn find_static_icon(path: &str) -> Option<&'static [u8]> {
     ICONS.iter().find(|(p, _)| *p == path).map(|(_, b)| *b)

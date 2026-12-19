@@ -1,11 +1,13 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use gpui::{AnimationExt, Context, MouseButton, SharedString, div, img, prelude::*, px, svg};
 
 use crate::app_state::AppState;
+use crate::config::CustomFolderIcon;
 use crate::fs_model::{FileEntry, PlaceKind, format_size};
 use crate::i18n::tr;
-use crate::thumbnails::{app_icon_key, video_thumb_key};
+use crate::thumbnails::video_thumb_key;
 
 use super::{
     DragFilesPreview, DraggedFiles, FilesWindow, external_drag_payload_for_files,
@@ -56,6 +58,7 @@ impl FilesWindow {
         let entries = tab.visible_entries.clone();
         let selected = tab.selected_paths.clone();
         let show_thumbs = settings.show_image_thumbnails;
+        let custom_icons = cx.global::<AppState>().user_data.custom_folder_icons.clone();
 
         let mut cells = Vec::with_capacity(entries.len());
         for (idx, entry) in entries.into_iter().enumerate() {
@@ -67,6 +70,7 @@ impl FilesWindow {
                 icon_px,
                 cell_w,
                 show_thumbs,
+                &custom_icons,
                 cx,
             ));
         }
@@ -121,6 +125,7 @@ impl FilesWindow {
         icon_px: f32,
         cell_w: f32,
         show_thumbs: bool,
+        custom_icons: &HashMap<PathBuf, CustomFolderIcon>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = &self.theme;
@@ -158,8 +163,7 @@ impl FilesWindow {
         let drop_accent = theme.accent;
         let drop_dir_target = entry_path.clone();
 
-        let app_icon = app_icon_key(&entry)
-            .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()));
+        let custom_or_app_icon = self.resolve_custom_folder_icon(&entry, custom_icons);
         let video_thumb = if show_thumbs {
             video_thumb_key(&entry)
                 .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
@@ -167,11 +171,12 @@ impl FilesWindow {
             None
         };
 
-        let icon_el = if let Some(app_icon_path) = app_icon {
-            img(app_icon_path)
-                .size(px(icon_px))
-                .object_fit(gpui::ObjectFit::Contain)
-                .into_any_element()
+        let icon_el = if let Some((icon_src, contain)) = custom_or_app_icon {
+            let mut el = img(icon_src).size(px(icon_px));
+            if contain {
+                el = el.object_fit(gpui::ObjectFit::Contain);
+            }
+            el.into_any_element()
         } else if show_thumbs && entry.is_image_previewable {
             div()
                 .size(px(icon_px))
