@@ -164,6 +164,24 @@ pub(super) fn with_current_dir_drop<E: gpui::InteractiveElement>(
     }))
 }
 
+pub(super) fn external_drag_payload_for_files(
+    dragged: &DraggedFiles,
+) -> Option<gpui::ExternalDragPayload> {
+    let entries: Vec<(PathBuf, bool)> = dragged
+        .paths
+        .iter()
+        .filter(|p| p.exists() || std::fs::symlink_metadata(p).is_ok())
+        .map(|p| (p.clone(), p.is_dir()))
+        .collect();
+    if entries.is_empty() {
+        None
+    } else {
+        Some(gpui::ExternalDragPayload::Files(gpui::FileDragPaths::new(
+            entries,
+        )))
+    }
+}
+
 pub struct DragFilesPreview {
     pub icon_path: SharedString,
     pub label: SharedString,
@@ -2413,7 +2431,10 @@ fn show_native_alert_sheet(window: &mut Window, title: &str, message: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{paths_can_drop_into_current_dir, paths_can_drop_onto_dir};
+    use super::{
+        DraggedFiles, external_drag_payload_for_files, paths_can_drop_into_current_dir,
+        paths_can_drop_onto_dir,
+    };
     use std::path::PathBuf;
 
     #[test]
@@ -2433,5 +2454,23 @@ mod tests {
         let self_dir = vec![PathBuf::from("/Users/test/Projects")];
         assert!(!paths_can_drop_onto_dir(&self_dir, &current_dir));
         assert!(!paths_can_drop_into_current_dir(&self_dir, &current_dir));
+    }
+
+    #[test]
+    fn external_drag_payload_preserves_existing_files_and_dirs() {
+        let tmp = std::env::temp_dir().join("files_gpui_ext_drag_test");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("create temp dir");
+        let file = tmp.join("pic.png");
+        std::fs::write(&file, b"png").expect("write temp file");
+        let missing = tmp.join("missing.png");
+
+        let dragged = DraggedFiles {
+            paths: vec![tmp.clone(), file.clone(), missing],
+        };
+        let gpui::ExternalDragPayload::Files(payload) =
+            external_drag_payload_for_files(&dragged).expect("non-empty payload");
+        assert_eq!(payload.entries(), &[(tmp.clone(), true), (file, false)]);
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

@@ -7,7 +7,10 @@ use crate::fs_model::{FileEntry, PlaceKind, format_size};
 use crate::i18n::tr;
 use crate::thumbnails::{app_icon_key, video_thumb_key};
 
-use super::{DragFilesPreview, DraggedFiles, FilesWindow, with_current_dir_drop, with_folder_drop};
+use super::{
+    DragFilesPreview, DraggedFiles, FilesWindow, external_drag_payload_for_files,
+    with_current_dir_drop, with_folder_drop,
+};
 
 impl FilesWindow {
     pub(super) fn render_grid_view(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -285,6 +288,9 @@ impl FilesWindow {
                         })
                     },
                 )
+                .external_drag_payload(|dragged: &DraggedFiles, _, _| {
+                    external_drag_payload_for_files(dragged)
+                })
             })
             .when(is_dir && !in_trash, |d| {
                 with_folder_drop(
