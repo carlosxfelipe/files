@@ -405,6 +405,7 @@ pub struct UserDataStore {
     pub starred: HashSet<PathBuf>,
     pub recent: Vec<PathBuf>,
     pub custom_folder_icons: HashMap<PathBuf, CustomFolderIcon>,
+    pub custom_folder_colors: HashMap<PathBuf, String>,
 }
 
 impl UserDataStore {
@@ -482,7 +483,26 @@ impl UserDataStore {
     }
 
     pub fn clear_custom_folder_icon(&mut self, dir: &Path) {
-        if self.custom_folder_icons.remove(dir).is_some() {
+        let removed_icon = self.custom_folder_icons.remove(dir).is_some();
+        let removed_color = self.custom_folder_colors.remove(dir).is_some();
+        if removed_icon || removed_color {
+            self.save();
+        }
+    }
+
+    pub fn set_custom_folder_color(&mut self, dir: PathBuf, hex: String) {
+        if matches!(
+            self.custom_folder_icons.get(&dir),
+            Some(CustomFolderIcon::Image(_))
+        ) {
+            self.custom_folder_icons.remove(&dir);
+        }
+        self.custom_folder_colors.insert(dir, hex);
+        self.save();
+    }
+
+    pub fn clear_custom_folder_color(&mut self, dir: &Path) {
+        if self.custom_folder_colors.remove(dir).is_some() {
             self.save();
         }
     }
@@ -581,6 +601,7 @@ mod tests {
             dir2.clone(),
             CustomFolderIcon::Image(PathBuf::from("/tmp/icon.png")),
         );
+        store.set_custom_folder_color(dir1.clone(), "2ec27e".to_string());
 
         let json = serde_json::to_string(&store).expect("serialize store");
         let parsed: UserDataStore = serde_json::from_str(&json).expect("deserialize store");
@@ -593,6 +614,10 @@ mod tests {
         assert_eq!(
             parsed.custom_folder_icons.get(&dir2),
             Some(&CustomFolderIcon::Image(PathBuf::from("/tmp/icon.png")))
+        );
+        assert_eq!(
+            parsed.custom_folder_colors.get(&dir1).map(String::as_str),
+            Some("2ec27e")
         );
     }
 }

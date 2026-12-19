@@ -9,7 +9,7 @@ use crate::app_state::{
     AppState, HELP_REPO_URL, activate_and_deminiaturize, notify_all_windows_user_data,
     spawn_new_window,
 };
-use crate::assets::{ADWAITA_FOLDER_ICONS, resolve_adwaita_folder_icon};
+use crate::assets::{ADWAITA_FOLDER_ICONS, FOLDER_COLOR_SWATCHES, resolve_adwaita_folder_icon};
 use crate::config::CustomFolderIcon;
 use crate::fs_model::{FileEntry, PlaceKind, format_size, format_timestamp};
 use crate::fs_ops::calculate_folder_stats;
@@ -357,12 +357,13 @@ impl PropertiesWindow {
             CustomImage(crate::thumbnails::VideoThumbKey),
         }
 
-        let custom_icon = cx
-            .global::<AppState>()
-            .user_data
-            .custom_folder_icons
-            .get(&self.entry.path)
-            .cloned();
+        let (custom_icon, custom_color) = {
+            let ud = &cx.global::<AppState>().user_data;
+            (
+                ud.custom_folder_icons.get(&self.entry.path).cloned(),
+                ud.custom_folder_colors.get(&self.entry.path).cloned(),
+            )
+        };
 
         let task = if let Some(k) = app_icon_key(&self.entry) {
             Some(PropsIconTask::MacOs(k))
@@ -372,6 +373,7 @@ impl PropertiesWindow {
                     custom_image_thumb_key(&img_path).map(PropsIconTask::CustomImage)
                 }
                 Some(_) => None,
+                None if custom_color.is_some() => None,
                 None => finder_folder_icon_key(&self.entry).map(PropsIconTask::MacOs),
             }
         } else {
@@ -454,7 +456,7 @@ impl Focusable for PropertiesWindow {
 
 impl Render for PropertiesWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (theme, date_fmt, custom_icon) = {
+        let (theme, date_fmt, custom_icon, custom_color) = {
             let state = cx.global::<AppState>();
             (
                 state.theme_for(window.appearance()),
@@ -464,8 +466,14 @@ impl Render for PropertiesWindow {
                     .custom_folder_icons
                     .get(&self.entry.path)
                     .cloned(),
+                state
+                    .user_data
+                    .custom_folder_colors
+                    .get(&self.entry.path)
+                    .cloned(),
             )
         };
+        let custom_hex = custom_color.as_deref();
         let entry = &self.entry;
         let is_app_bundle = entry.is_dir
             && entry
@@ -478,9 +486,19 @@ impl Render for PropertiesWindow {
         let (header_icon_src, header_icon_contain): (gpui::ImageSource, bool) = match &custom_icon {
             Some(CustomFolderIcon::Adwaita(asset)) => {
                 if let Some(static_asset) = resolve_adwaita_folder_icon(asset) {
-                    (theme.themed_icon_path(static_asset).into(), false)
+                    (
+                        theme
+                            .themed_icon_path_with_color(static_asset, custom_hex)
+                            .into(),
+                        false,
+                    )
                 } else {
-                    (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
+                    (
+                        theme
+                            .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                            .into(),
+                        false,
+                    )
                 }
             }
             Some(CustomFolderIcon::Image(img_path)) => {
@@ -488,16 +506,33 @@ impl Render for PropertiesWindow {
                     if let Some(ref cached) = self.cached_icon_png {
                         (cached.clone().into(), true)
                     } else {
-                        (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
+                        (
+                            theme
+                                .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                                .into(),
+                            false,
+                        )
                     }
                 } else if img_path.is_file() {
                     (img_path.clone().into(), true)
                 } else {
-                    (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
+                    (
+                        theme
+                            .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                            .into(),
+                        false,
+                    )
                 }
             }
             None => {
-                if let Some(ref cached) = self.cached_icon_png {
+                if custom_hex.is_some() {
+                    (
+                        theme
+                            .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                            .into(),
+                        false,
+                    )
+                } else if let Some(ref cached) = self.cached_icon_png {
                     (cached.clone().into(), true)
                 } else {
                     (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
@@ -750,11 +785,12 @@ impl Render for PropertiesWindow {
                     )
                     .when(can_customize_icon && self.icon_picker_open, |d| {
                         let folder_path = entry.path.clone();
-                        let has_custom = custom_icon.is_some();
+                        let has_custom = custom_icon.is_some() || custom_color.is_some();
                         let active_adwaita = match &custom_icon {
                             Some(CustomFolderIcon::Adwaita(a)) => Some(a.clone()),
                             _ => None,
                         };
+                        let active_color = custom_color.clone();
                         let icon_err = self.icon_error.clone();
                         d.child(
                             div()
@@ -771,7 +807,102 @@ impl Render for PropertiesWindow {
                                         .text_xs()
                                         .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(theme.text_muted)
-                                        .child(tr("Set Custom Icon")),
+                                        .child(tr("Folder Color")),
+                                )
+                                .child({
+                                    let fp_def = folder_path.clone();
+                                    let is_default_color = active_color.is_none();
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .flex_wrap()
+                                        .gap_2()
+                                        .child(
+                                            div()
+                                                .id("props-color-default")
+                                                .cursor_pointer()
+                                                .size(px(22.0))
+                                                .rounded_full()
+                                                .p(px(2.0))
+                                                .border_2()
+                                                .border_color(if is_default_color {
+                                                    theme.text
+                                                } else {
+                                                    gpui::transparent_black()
+                                                })
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                    cx.stop_propagation();
+                                                })
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.icon_error = None;
+                                                    cx.global_mut::<AppState>()
+                                                        .user_data
+                                                        .clear_custom_folder_color(&fp_def);
+                                                    notify_all_windows_user_data(cx);
+                                                }))
+                                                .child(
+                                                    div()
+                                                        .size_full()
+                                                        .rounded_full()
+                                                        .bg(theme.accent)
+                                                        .border_1()
+                                                        .border_color(theme.border),
+                                                ),
+                                        )
+                                        .children(FOLDER_COLOR_SWATCHES.iter().enumerate().map(
+                                            |(idx, &(hex, _label, rgb_hex))| {
+                                                let selected = active_color.as_deref() == Some(hex);
+                                                let fp = folder_path.clone();
+                                                div()
+                                                    .id(("props-color-opt", idx))
+                                                    .cursor_pointer()
+                                                    .size(px(22.0))
+                                                    .rounded_full()
+                                                    .p(px(2.0))
+                                                    .border_2()
+                                                    .border_color(if selected {
+                                                        theme.text
+                                                    } else {
+                                                        gpui::transparent_black()
+                                                    })
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .on_mouse_down(
+                                                        MouseButton::Left,
+                                                        |_, _, cx| cx.stop_propagation(),
+                                                    )
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            this.icon_error = None;
+                                                            cx.global_mut::<AppState>()
+                                                                .user_data
+                                                                .set_custom_folder_color(
+                                                                    fp.clone(),
+                                                                    hex.to_string(),
+                                                                );
+                                                            notify_all_windows_user_data(cx);
+                                                        },
+                                                    ))
+                                                    .child(
+                                                        div()
+                                                            .size_full()
+                                                            .rounded_full()
+                                                            .bg(gpui::rgb(rgb_hex)),
+                                                    )
+                                            },
+                                        ))
+                                })
+                                .child(
+                                    div()
+                                        .pt_1()
+                                        .text_xs()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .text_color(theme.text_muted)
+                                        .child(tr("Folder Icon")),
                                 )
                                 .child(
                                     div()
@@ -782,6 +913,7 @@ impl Render for PropertiesWindow {
                                             |(idx, &(asset, _label))| {
                                                 let selected = active_adwaita.as_deref() == Some(asset);
                                                 let fp = folder_path.clone();
+                                                let swatch_hex = active_color.as_deref();
                                                 div()
                                                     .id(("props-icon-opt", idx))
                                                     .cursor_pointer()
@@ -824,8 +956,10 @@ impl Render for PropertiesWindow {
                                                         notify_all_windows_user_data(cx);
                                                     }))
                                                     .child(
-                                                        img(theme.themed_icon_path(asset))
-                                                            .size(px(24.0)),
+                                                        img(theme.themed_icon_path_with_color(
+                                                            asset, swatch_hex,
+                                                        ))
+                                                        .size(px(24.0)),
                                                     )
                                             },
                                         )),

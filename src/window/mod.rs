@@ -781,6 +781,7 @@ impl FilesWindow {
         &self,
         entry: &FileEntry,
         custom_icons: &HashMap<PathBuf, CustomFolderIcon>,
+        custom_colors: &HashMap<PathBuf, String>,
     ) -> Option<(gpui::ImageSource, bool)> {
         if let Some(app_icon_path) = app_icon_key(entry)
             .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
@@ -790,11 +791,17 @@ impl FilesWindow {
         if !entry.is_dir {
             return None;
         }
+        let custom_hex = custom_colors.get(&entry.path).map(String::as_str);
         if let Some(custom) = custom_icons.get(&entry.path) {
             match custom {
                 CustomFolderIcon::Adwaita(asset) => {
                     if let Some(static_asset) = crate::assets::resolve_adwaita_folder_icon(asset) {
-                        return Some((self.theme.themed_icon_path(static_asset).into(), false));
+                        return Some((
+                            self.theme
+                                .themed_icon_path_with_color(static_asset, custom_hex)
+                                .into(),
+                            false,
+                        ));
                     }
                 }
                 CustomFolderIcon::Image(img_path) => {
@@ -809,6 +816,14 @@ impl FilesWindow {
                     }
                 }
             }
+        }
+        if custom_hex.is_some() {
+            return Some((
+                self.theme
+                    .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                    .into(),
+                false,
+            ));
         }
         if let Some(finder_icon) = finder_folder_icon_key(entry)
             .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
@@ -826,11 +841,12 @@ impl FilesWindow {
             CustomImage,
         }
 
-        let (show_thumbs, custom_icons) = {
+        let (show_thumbs, custom_icons, custom_colors) = {
             let st = cx.global::<AppState>();
             (
                 st.settings.show_image_thumbnails,
                 st.user_data.custom_folder_icons.clone(),
+                st.user_data.custom_folder_colors.clone(),
             )
         };
         let keys: Vec<(VideoThumbKey, ThumbKind)> = self
@@ -849,6 +865,7 @@ impl FilesWindow {
                                 .map(|k| (k, ThumbKind::CustomImage))
                         }
                         Some(_) => None,
+                        None if custom_colors.contains_key(&e.path) => None,
                         None => finder_folder_icon_key(e).map(|k| (k, ThumbKind::MacOsIcon)),
                     }
                 } else if show_thumbs {

@@ -58,7 +58,10 @@ impl FilesWindow {
         let entries = tab.visible_entries.clone();
         let selected = tab.selected_paths.clone();
         let show_thumbs = settings.show_image_thumbnails;
-        let custom_icons = cx.global::<AppState>().user_data.custom_folder_icons.clone();
+        let (custom_icons, custom_colors) = {
+            let ud = &cx.global::<AppState>().user_data;
+            (ud.custom_folder_icons.clone(), ud.custom_folder_colors.clone())
+        };
 
         let mut cells = Vec::with_capacity(entries.len());
         for (idx, entry) in entries.into_iter().enumerate() {
@@ -71,6 +74,7 @@ impl FilesWindow {
                 cell_w,
                 show_thumbs,
                 &custom_icons,
+                &custom_colors,
                 cx,
             ));
         }
@@ -126,6 +130,7 @@ impl FilesWindow {
         cell_w: f32,
         show_thumbs: bool,
         custom_icons: &HashMap<PathBuf, CustomFolderIcon>,
+        custom_colors: &HashMap<PathBuf, String>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = &self.theme;
@@ -163,7 +168,8 @@ impl FilesWindow {
         let drop_accent = theme.accent;
         let drop_dir_target = entry_path.clone();
 
-        let custom_or_app_icon = self.resolve_custom_folder_icon(&entry, custom_icons);
+        let custom_or_app_icon =
+            self.resolve_custom_folder_icon(&entry, custom_icons, custom_colors);
         let video_thumb = if show_thumbs {
             video_thumb_key(&entry)
                 .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))

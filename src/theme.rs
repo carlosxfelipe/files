@@ -115,11 +115,25 @@ pub fn observe_system_colors(tx: async_channel::Sender<()>) {
 
 impl AdwaitaTheme {
     pub fn themed_icon_path(&self, raw_path: &'static str) -> SharedString {
-        if let Some(hex) = &self.accent_hex
-            && raw_path.starts_with("adwaita/places/")
+        self.themed_icon_path_with_color(raw_path, None)
+    }
+
+    pub fn themed_icon_path_with_color(
+        &self,
+        raw_path: &'static str,
+        custom_hex: Option<&str>,
+    ) -> SharedString {
+        if raw_path.starts_with("adwaita/places/")
             && raw_path != "adwaita/places/user-trash.svg"
         {
-            return SharedString::from(format!("themed/{hex}/{raw_path}"));
+            if let Some(hex) = custom_hex
+                .filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return SharedString::from(format!("themed/{hex}/{raw_path}"));
+            }
+            if let Some(hex) = &self.accent_hex {
+                return SharedString::from(format!("themed/{hex}/{raw_path}"));
+            }
         }
         SharedString::from(raw_path)
     }
@@ -243,6 +257,18 @@ mod tests {
                 .themed_icon_path("adwaita/mimetypes/text-x-generic.svg")
                 .as_ref(),
             "adwaita/mimetypes/text-x-generic.svg"
+        );
+        assert_eq!(
+            theme
+                .themed_icon_path_with_color("adwaita/places/folder.svg", Some("2ec27e"))
+                .as_ref(),
+            "themed/2ec27e/adwaita/places/folder.svg"
+        );
+        assert_eq!(
+            theme
+                .themed_icon_path_with_color("adwaita/places/user-trash.svg", Some("2ec27e"))
+                .as_ref(),
+            "adwaita/places/user-trash.svg"
         );
     }
 }

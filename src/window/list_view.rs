@@ -59,7 +59,10 @@ impl FilesWindow {
 
         let entries = tab.visible_entries.clone();
         let selected = tab.selected_paths.clone();
-        let custom_icons = cx.global::<AppState>().user_data.custom_folder_icons.clone();
+        let (custom_icons, custom_colors) = {
+            let ud = &cx.global::<AppState>().user_data;
+            (ud.custom_folder_icons.clone(), ud.custom_folder_colors.clone())
+        };
 
         let current_dir = match &tab.place {
             PlaceKind::Directory(p) => Some(p.as_path()),
@@ -108,7 +111,8 @@ impl FilesWindow {
             let perm_str = entry.permissions_text.clone();
             let icon_path = theme.themed_icon_path(entry.adwaita_icon_path());
             let drag_icon = icon_path.clone();
-            let custom_or_app_icon = self.resolve_custom_folder_icon(&entry, &custom_icons);
+            let custom_or_app_icon =
+                self.resolve_custom_folder_icon(&entry, &custom_icons, &custom_colors);
             let entry_name = entry.name;
 
             let drag_paths = if is_selected && !selected_all_paths.is_empty() {

@@ -386,6 +386,18 @@ pub fn resolve_adwaita_folder_icon(asset: &str) -> Option<&'static str> {
         .map(|(path, _)| *path)
 }
 
+pub const FOLDER_COLOR_SWATCHES: &[(&str, &str, u32)] = &[
+    ("3584e4", "Blue", 0x3584e4),
+    ("2190a4", "Teal", 0x2190a4),
+    ("2ec27e", "Green", 0x2ec27e),
+    ("f5c211", "Yellow", 0xf5c211),
+    ("e66100", "Orange", 0xe66100),
+    ("e01b24", "Red", 0xe01b24),
+    ("d56199", "Pink", 0xd56199),
+    ("9141ac", "Purple", 0x9141ac),
+    ("6e6d73", "Gray", 0x6e6d73),
+];
+
 fn find_static_icon(path: &str) -> Option<&'static [u8]> {
     ICONS.iter().find(|(p, _)| *p == path).map(|(_, b)| *b)
 }
