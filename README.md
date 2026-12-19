@@ -4,7 +4,9 @@
 
 > **Note:** This repository ([github.com/carlosxfelipe/files](https://github.com/carlosxfelipe/files)) is a **macOS rewrite in Rust** using **[GPUI](https://gpui.rs)** (`gpui` + `gpui_platform`), inspired by [GNOME Files (Nautilus 51)](https://gitlab.gnome.org/GNOME/nautilus).
 
-Built natively for **macOS** (Metal).
+Built natively for **macOS** (Metal). The initial focus is macOS—and maybe other operating systems in the future—though it could also run on **Linux** and **Windows** with some effort:
+
+> Anyone wishing to fork it for Linux or Windows would mainly need to replace the AppKit/`objc2` native menus, dialogs, and Quick Look with GPUI or native equivalents, and adapt macOS/Unix-specific file APIs (Trash, eject, xattrs, permissions, and `NSWorkspace` thumbnails).
 
 ## Screenshots
 
@@ -21,6 +23,18 @@ Built natively for **macOS** (Metal).
 - **Fluid Selection, Drag & Drop & Conflict Resolution**: Marquee rubber-band and `Shift`+Arrow range selection, drag-and-drop onto folders/sidebar/Trash, and an interactive GNOME-style **File Conflict** dialog (_Replace_, _Skip_, _Rename_, _Apply to all_).
 - **Multi-Tab Workspace & Async Indexing**: Tabbed browsing, breadcrumb/editable pathbar, async recursive search, virtual **Recent** & **Starred** views (folders with any Finder tag automatically appear and are marked as starred), and non-blocking recursive size calculation in **Properties**.
 - **Upstream GNOME Translations (`po/*.po`)**: Compile-time localization extracted directly from GNOME Nautilus `.po` catalogs.
+
+### Folder Customization
+
+Personalize any folder directly from **Properties** (`⌘I`) by clicking its icon:
+
+- **Folder Colors**: Choose from 9 Adwaita color swatches (_Blue_, _Teal_, _Green_, _Yellow_, _Orange_, _Red_, _Pink_, _Purple_, _Gray_) or follow your live macOS System Accent Color.
+- **Custom Icons**: Pick from 28 bundled scalable Adwaita folder icons (automatically tinted to the folder's color), choose any local image (`PNG`, `JPG`, `WebP`, `GIF`, `BMP`, `ICO`, `ICNS`, `SVG`, `TIFF`, `HEIC`), or drag and drop an image onto the icon in Properties.
+- **Clean Storage & Finder Compatibility**: Customizations are stored cleanly in `user_data.json` without cluttering Git repositories or project folders, while existing macOS Finder custom icons (`Icon\r`) are also detected and rendered automatically.
+
+<p align="center">
+  <img src="preview/custom-folders.png" alt="Files — Custom Folder Colors and Icons" width="75%">
+</p>
 
 ## Resource Usage Benchmark (macOS)
 
