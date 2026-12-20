@@ -2,11 +2,13 @@
 
 > **⚠️ THIS PROJECT IS CURRENTLY UNDER DEVELOPMENT.**
 
-> **Note:** This repository ([github.com/carlosxfelipe/files](https://github.com/carlosxfelipe/files)) is a **macOS rewrite in Rust** using **[GPUI](https://gpui.rs)** (`gpui` + `gpui_platform`), inspired by [GNOME Files (Nautilus 51)](https://gitlab.gnome.org/GNOME/nautilus).
+> **Note:** This repository ([github.com/carlosxfelipe/files](https://github.com/carlosxfelipe/files)) is a **Rust rewrite** using **[GPUI](https://gpui.rs)** (`gpui` + `gpui_platform`), inspired by [GNOME Files (Nautilus 51)](https://gitlab.gnome.org/GNOME/nautilus).
 
-Built natively for **macOS** (Metal). The initial focus is macOS—and maybe other operating systems in the future—though it could also run on **Linux** and **Windows** with some effort:
+Built primarily for **macOS** (Metal + native AppKit integration), with **Linux** support (**Wayland & X11** via wgpu + GPUI Adwaita UI):
 
-> Anyone wishing to fork it for Linux or Windows would mainly need to replace the AppKit/`objc2` native menus, dialogs, and Quick Look with GPUI or native equivalents, and adapt macOS/Unix-specific file APIs (Trash, eject, xattrs, permissions, and `NSWorkspace` thumbnails).
+- **macOS (primary)**: Native `NSMenu` menus with system vibrancy, translucent sidebar blur, native AppKit dialogs, `QLPreviewPanel` Quick Look, `kqueue` directory watcher, `NSFileManager` Trash, Finder tags/icons, and live `NSColor` accent syncing.
+- **Linux (Wayland & X11)**: Full GPUI Adwaita menus, dialogs, and Quick Look preview window, `inotify` directory watcher, FreeDesktop/XDG Trash (`~/.local/share/Trash` with original-path restore), `gio`/`umount` volume ejection, `ffmpegthumbnailer`/`ffmpeg` video thumbnails, and live GNOME accent color syncing (`gsettings`).
+- **Windows**: Not yet supported.
 
 ## Screenshots
 
@@ -17,7 +19,7 @@ Built natively for **macOS** (Metal). The initial focus is macOS—and maybe oth
 
 ## Features
 
-- **GPU-Accelerated Adwaita UI & macOS Native Integration**: Hardware-rendered Adwaita Light/Dark/System themes (`gpui`) with translucent macOS sidebar blur, **native macOS `NSMenu` menus** (Liquid Glass / native system vibrancy for context, sidebar, sort, and main menus), **live macOS System Accent Color syncing** (adapting UI accents and dynamically recoloring Adwaita folder SVGs), and **native Quick Look (`Space` via `QLPreviewPanel`)**.
+- **GPU-Accelerated Adwaita UI & Native Platform Integration**: Hardware-rendered Adwaita Light/Dark/System themes (`gpui`) with **native macOS integration** (translucent sidebar blur, native `NSMenu` menus with Liquid Glass / vibrancy, live `NSColor` System Accent syncing, and native Quick Look via `QLPreviewPanel`) alongside **Linux (Wayland & X11) support** (GPUI Adwaita menus/dialogs/Quick Look preview, live GNOME accent color syncing via `gsettings`, `inotify` watching, and FreeDesktop XDG Trash).
 - **Official Adwaita Assets & Async Thumbnails**: Bundled scalable GNOME `adwaita-icon-theme` SVGs for folders and file types alongside asynchronous image and video thumbnails in Grid View.
 - **Resizable Translucent Sidebar**: Drag-to-resize (with double-click reset), mounted volume capacity bars, custom bookmarks, and context menus.
 - **Fluid Selection, Drag & Drop & Conflict Resolution**: Marquee rubber-band and `Shift`+Arrow range selection, drag-and-drop onto folders/sidebar/Trash, and an interactive GNOME-style **File Conflict** dialog (_Replace_, _Skip_, _Rename_, _Apply to all_).
@@ -78,6 +80,17 @@ cargo run
 cargo run --release
 ```
 
+### Linux Dependencies
+
+On Linux (Wayland or X11), ensure standard GPUI build libraries and a Vulkan-capable driver are installed:
+
+```bash
+# Debian / Ubuntu
+sudo apt install build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev libx11-dev libfreetype-dev libfontconfig-dev libssl-dev
+```
+
+Optional runtime tools used when available: `zip` (folder/file compression), `ffmpegthumbnailer` or `ffmpeg` (video thumbnails), and `gio` (volume ejection).
+
 ### Packaging (macOS)
 
 Build a standalone `Files.app` bundle and `.dmg` disk image (with generated `app.icns` from `data/icons/hicolor/scalable/apps/org.gnome.Nautilus.svg` and ad-hoc `codesign`):
@@ -91,6 +104,22 @@ Optional flags:
 ```bash
 ./build_mac.sh --no-dmg       # Only build Files.app
 ./build_mac.sh --universal    # Build universal binary (arm64 + x86_64)
+```
+
+### Packaging (Linux)
+
+Build a portable `.tar.gz` bundle (with `install.sh`, `uninstall.sh`, `.desktop` entry, and icon) and a `.deb` package in `dist/`:
+
+```bash
+./build_linux.sh
+```
+
+Optional flags:
+
+```bash
+./build_linux.sh --no-deb     # Skip .deb package creation
+./build_linux.sh --no-tar     # Skip .tar.gz archive creation
+./build_linux.sh --install    # Install locally into ~/.local
 ```
 
 ### CLI Options

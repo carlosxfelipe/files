@@ -1,6 +1,6 @@
 use gpui::{Context, CursorStyle, MouseButton, SharedString, div, img, prelude::*, px, svg};
 
-use crate::app_state::{AppState, notify_all_windows_settings};
+use crate::app_state::{AppState, notify_all_windows_settings, sp};
 use crate::config::{ListColumn, SortBy};
 use crate::fs_model::{PlaceKind, format_size, format_timestamp};
 use crate::i18n::tr;
@@ -133,7 +133,7 @@ impl FilesWindow {
                 div()
                     .id(("list-row", idx))
                     .group("list-row")
-                    .h(px(row_h))
+                    .h(sp(row_h))
                     .px_3()
                     .rounded_md()
                     .border_b_1()
@@ -217,7 +217,7 @@ impl FilesWindow {
                     )
                     .child(
                         div()
-                            .w(px(name_width))
+                            .w(sp(name_width))
                             .flex_shrink_0()
                             .overflow_hidden()
                             .flex()
@@ -225,13 +225,13 @@ impl FilesWindow {
                             .gap_2p5()
                             .child(
                                 if let Some((icon_src, contain)) = custom_or_app_icon {
-                                    let mut el = img(icon_src).size(px(20.0));
+                                    let mut el = img(icon_src).size(sp(20.0));
                                     if contain {
                                         el = el.object_fit(gpui::ObjectFit::Contain);
                                     }
                                     el
                                 } else {
-                                    img(icon_path).size(px(20.0))
+                                    img(icon_path).size(sp(20.0))
                                 },
                             )
                             .child(
@@ -259,7 +259,7 @@ impl FilesWindow {
                             ListColumn::DetailedType => detailed_type.clone(),
                         };
                         div()
-                            .w(px(width))
+                            .w(sp(width))
                             .flex_shrink_0()
                             .text_xs()
                             .text_color(theme.text_secondary)
@@ -270,7 +270,7 @@ impl FilesWindow {
                     .child(
                         div()
                             .id(("row-star", idx))
-                            .w(px(28.0))
+                            .w(sp(28.0))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -289,7 +289,7 @@ impl FilesWindow {
                                     } else {
                                         "icons/star.svg"
                                     })
-                                    .size(px(14.0))
+                                    .size(sp(14.0))
                                     .text_color(if is_starred {
                                         theme.star_color
                                     } else {
@@ -335,7 +335,7 @@ impl FilesWindow {
                             } else {
                                 "icons/chevron-up.svg"
                             })
-                            .size(px(11.0))
+                            .size(sp(11.0))
                             .text_color(theme.accent),
                     )
                 })
@@ -356,7 +356,7 @@ impl FilesWindow {
             .flex_col()
             .child(
                 div()
-                    .h(px(30.0))
+                    .h(sp(30.0))
                     .px_4()
                     .border_b_1()
                     .border_color(theme.border)
@@ -367,7 +367,7 @@ impl FilesWindow {
                     .child({
                         let resizing_name = self.col_resizing.is_some_and(|r| r.column.is_none());
                         div()
-                            .w(px(name_width))
+                            .w(sp(name_width))
                             .h_full()
                             .flex_shrink_0()
                             .relative()
@@ -450,7 +450,7 @@ impl FilesWindow {
                             .col_resizing
                             .is_some_and(|r| r.column == Some(col));
                         div()
-                            .w(px(width))
+                            .w(sp(width))
                             .h_full()
                             .flex_shrink_0()
                             .relative()
@@ -499,7 +499,7 @@ impl FilesWindow {
                             )
                     }))
                     .child(div().flex_1().min_w_0())
-                    .child(div().w(px(28.0)).flex_shrink_0()),
+                    .child(div().w(sp(28.0)).flex_shrink_0()),
             )
             .child(
                 div()

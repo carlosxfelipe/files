@@ -189,11 +189,22 @@ fn main() {
         let (tx, rx) = async_channel::unbounded();
         crate::theme::observe_system_colors(tx);
         cx.spawn(async move |cx| {
-            while rx.recv().await.is_ok() {
-                let _ = cx.update(|cx| {
-                    app_state::refresh_all_windows_theme(cx);
+            while let Ok(event) = rx.recv().await {
+                let _ = cx.update(|cx| match event {
+                    crate::theme::SystemAppearanceEvent::AccentColorChanged => {
+                        app_state::refresh_all_windows_theme(cx);
+                    }
+                    crate::theme::SystemAppearanceEvent::TextScaleChanged => {
+                        app_state::refresh_all_windows_text_scale(cx);
+                    }
                 });
             }
+        })
+        .detach();
+        cx.on_text_scale_factor_change(|cx| {
+            #[cfg(target_os = "linux")]
+            crate::theme::set_cached_text_scale_factor(cx.text_scale_factor());
+            app_state::refresh_all_windows_text_scale(cx);
         })
         .detach();
         register_keybindings(cx);

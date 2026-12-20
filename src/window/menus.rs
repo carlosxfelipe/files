@@ -92,6 +92,7 @@ impl MenuSpecItem {
     }
 }
 
+#[cfg(target_os = "macos")]
 mod macos_menu {
     use std::cell::Cell;
     use std::sync::OnceLock;
@@ -146,7 +147,7 @@ mod macos_menu {
             "ctx-bg-sel-all" => Some("checkmark.square"),
             "ctx-bg-empty-trash" | "sb-ctx-trash-empty" => Some("trash.slash"),
             "ctx-open" | "sb-ctx-open" => Some("arrow.up.right.square"),
-            "ctx-open-tab" | "sb-ctx-new-tab" | "pb-open-tab" | "mm-new-tab" => {
+            "ctx-open-tab" | "sb-ctx-new-tab" | "sb-ctx-mount-tab" | "pb-open-tab" | "mm-new-tab" => {
                 Some("plus.square.on.square")
             }
             "ctx-open-win" | "sb-ctx-new-win" | "pb-open-win" | "mm-new-win" => {
@@ -168,6 +169,7 @@ mod macos_menu {
                 Some("info.circle")
             }
             "sb-ctx-eject" => Some("eject"),
+            "sb-ctx-mount" => Some("externaldrive.badge.plus"),
             "mm-prefs" | "sb-ctx-recent-prefs" | "sb-ctx-trash-prefs" => Some("gearshape"),
             "mm-shortcuts" => Some("keyboard"),
             "mm-help" => Some("questionmark.circle"),
@@ -332,7 +334,285 @@ mod macos_menu {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(super) struct PopupMenuState {
+    position: Point<Pixels>,
+    align_right: bool,
+    items: Vec<MenuSpecItem>,
+}
+
+#[cfg(not(target_os = "macos"))]
+fn format_linux_shortcut(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    if raw == "⌘⌫" {
+        return "Delete".to_string();
+    }
+    let has_cmd = raw.contains('⌘');
+    let has_shift = raw.contains('⇧');
+    if !has_cmd && !has_shift {
+        return raw.to_string();
+    }
+    let rest: String = raw.chars().filter(|&c| c != '⌘' && c != '⇧').collect();
+    let key = match rest.as_str() {
+        "⌫" => "Backspace",
+        "/" => "?",
+        other => other,
+    };
+    let mut parts = Vec::new();
+    if has_cmd {
+        parts.push("Ctrl");
+    }
+    if has_shift {
+        parts.push("Shift");
+    }
+    if !key.is_empty() {
+        parts.push(key);
+    }
+    parts.join("+")
+}
+
+fn show_menu(
+    position: Point<Pixels>,
+    align_right: bool,
+    items: Vec<MenuSpecItem>,
+    this: &mut FilesWindow,
+    window: &mut Window,
+    cx: &mut Context<FilesWindow>,
+) {
+    #[cfg(target_os = "macos")]
+    macos_menu::show_native_menu(position, align_right, items, this, window, cx);
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        this.popup_menu = Some(PopupMenuState {
+            position,
+            align_right,
+            items,
+        });
+        cx.notify();
+    }
+}
+
 impl FilesWindow {
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn render_popup_menu(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        use crate::app_state::{sp, ui_scale};
+        use gpui::{MouseButton, div, prelude::*, px};
+
+        let menu = self.popup_menu.as_ref()?;
+        let theme = &self.theme;
+        let scale = ui_scale(window);
+        let viewport = window.viewport_size();
+        let vw: f32 = viewport.width / px(1.0);
+        let vh: f32 = viewport.height / px(1.0);
+
+        let menu_w_base: f32 = 240.0;
+        let menu_w_px: f32 = menu_w_base * scale;
+        let est_h_px: f32 = (12.0
+            + menu
+                .items
+                .iter()
+                .map(|it| match it {
+                    MenuSpecItem::Divider => 9.0,
+                    MenuSpecItem::Header(_) => 24.0,
+                    MenuSpecItem::Action { .. } => 30.0,
+                })
+                .sum::<f32>())
+            * scale;
+
+        let raw_x: f32 = menu.position.x / px(1.0);
+        let raw_y: f32 = menu.position.y / px(1.0);
+        let mut x = if menu.align_right {
+            raw_x - menu_w_px
+        } else {
+            raw_x
+        };
+        let mut y = raw_y;
+        if vw > 0.0 {
+            x = x.clamp(8.0, (vw - menu_w_px - 8.0).max(8.0));
+        }
+        if vh > 0.0 {
+            y = y.clamp(8.0, (vh - est_h_px - 8.0).max(8.0));
+        }
+
+        let mut rows: Vec<gpui::AnyElement> = Vec::with_capacity(menu.items.len());
+        for (idx, item) in menu.items.iter().enumerate() {
+            match item {
+                MenuSpecItem::Divider => {
+                    rows.push(
+                        div()
+                            .my_1()
+                            .mx_2()
+                            .h(px(1.0))
+                            .bg(theme.subtle_border)
+                            .into_any_element(),
+                    );
+                }
+                MenuSpecItem::Header(title) => {
+                    rows.push(
+                        div()
+                            .px_3()
+                            .pt_1()
+                            .pb_0p5()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_muted)
+                            .child(*title)
+                            .into_any_element(),
+                    );
+                }
+                MenuSpecItem::Action {
+                    label,
+                    shortcut,
+                    checked,
+                    radio,
+                    enabled,
+                    danger,
+                    ..
+                } => {
+                    let shortcut_text = format_linux_shortcut(shortcut);
+                    let text_col = if !*enabled {
+                        theme.text_muted.opacity(0.55)
+                    } else if *danger {
+                        theme.danger
+                    } else {
+                        theme.text
+                    };
+                    let marker = match (*checked, *radio) {
+                        (Some(true), true) => "●",
+                        (Some(false), true) => "○",
+                        (Some(true), false) => "✓",
+                        (Some(false), false) => "",
+                        (None, _) => "",
+                    };
+                    let has_any_check = menu.items.iter().any(|m| {
+                        matches!(
+                            m,
+                            MenuSpecItem::Action {
+                                checked: Some(_),
+                                ..
+                            }
+                        )
+                    });
+
+                    let mut row = div()
+                        .id(("linux-popup-item", idx))
+                        .mx_1()
+                        .px_2p5()
+                        .h(sp(28.0))
+                        .rounded_md()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(text_col);
+
+                    if *enabled {
+                        let hover_bg = if *danger {
+                            theme.danger.opacity(0.14)
+                        } else {
+                            theme.hover_bg
+                        };
+                        row = row
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Some(mut state) = this.popup_menu.take()
+                                    && let Some(MenuSpecItem::Action { callback, .. }) =
+                                        state.items.get_mut(idx).map(|slot| {
+                                            std::mem::replace(slot, MenuSpecItem::Divider)
+                                        })
+                                {
+                                    callback(this, window, cx);
+                                    cx.notify();
+                                }
+                            }));
+                    }
+
+                    if has_any_check {
+                        row = row.child(
+                            div()
+                                .w(sp(14.0))
+                                .text_xs()
+                                .text_color(if *checked == Some(true) {
+                                    theme.accent
+                                } else {
+                                    theme.text_muted
+                                })
+                                .child(marker),
+                        );
+                    }
+
+                    row = row.child(div().flex_1().truncate().child(*label));
+
+                    if !shortcut_text.is_empty() {
+                        row = row.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_muted)
+                                .child(shortcut_text),
+                        );
+                    }
+
+                    rows.push(row.into_any_element());
+                }
+            }
+        }
+
+        let max_h = if vh > 40.0 { vh - 16.0 } else { 600.0 };
+
+        Some(
+            div()
+                .id("linux-popup-backdrop")
+                .absolute()
+                .inset_0()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.popup_menu = None;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _, _, cx| {
+                        this.popup_menu = None;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .id("linux-popup-card")
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .w(sp(menu_w_base))
+                        .max_h(px(max_h))
+                        .overflow_y_scroll()
+                        .py_1p5()
+                        .rounded_xl()
+                        .bg(theme.elevated_bg)
+                        .border_1()
+                        .border_color(theme.border)
+                        .shadow_xl()
+                        .flex()
+                        .flex_col()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn open_context_menu(
         &mut self,
         position: Point<Pixels>,
@@ -341,7 +621,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_context_menu_items(target_path.as_ref(), cx);
-        macos_menu::show_native_menu(position, false, items, self, window, cx);
+        show_menu(position, false, items, self, window, cx);
     }
 
     pub(super) fn open_sidebar_menu(
@@ -351,7 +631,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_sidebar_menu_items(&menu);
-        macos_menu::show_native_menu(menu.position, false, items, self, window, cx);
+        show_menu(menu.position, false, items, self, window, cx);
     }
 
     pub(super) fn open_pathbar_menu(
@@ -363,7 +643,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_pathbar_menu_items(&place, is_current, cx);
-        macos_menu::show_native_menu(position, false, items, self, window, cx);
+        show_menu(position, false, items, self, window, cx);
     }
 
     /// Pathbar context menu (`nautilus-pathbar-context-menu.ui`).
@@ -486,7 +766,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_sort_menu_items(cx);
-        macos_menu::show_native_menu(position, true, items, self, window, cx);
+        show_menu(position, true, items, self, window, cx);
     }
 
     pub(super) fn open_main_menu(
@@ -496,7 +776,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_main_menu_items(cx);
-        macos_menu::show_native_menu(position, true, items, self, window, cx);
+        show_menu(position, true, items, self, window, cx);
     }
 
     /// View options menu (`nautilus-view-controls.blp` + `nautilus-toolbar-view-menu.ui`).
@@ -1450,35 +1730,145 @@ impl FilesWindow {
         items
     }
 
-    pub(super) fn eject_volume(&mut self, vol_path: PathBuf, cx: &mut Context<Self>) {
-        let res = std::process::Command::new("diskutil")
-            .arg("eject")
-            .arg(&vol_path)
-            .output();
+    pub(super) fn open_unmounted_volume_menu(
+        &mut self,
+        position: Point<Pixels>,
+        device: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dev_open = device.clone();
+        let dev_tab = device;
+        let items = vec![
+            MenuSpecItem::action(
+                "sb-ctx-mount",
+                tr("Mount"),
+                "",
+                "",
+                false,
+                false,
+                None,
+                true,
+                false,
+                move |this, _, cx| this.mount_volume_action(dev_open.clone(), false, cx),
+            ),
+            MenuSpecItem::action(
+                "sb-ctx-mount-tab",
+                tr("Open in New Tab"),
+                "",
+                "",
+                false,
+                false,
+                None,
+                true,
+                false,
+                move |this, _, cx| this.mount_volume_action(dev_tab.clone(), true, cx),
+            ),
+        ];
+        show_menu(position, false, items, self, window, cx);
+    }
 
-        match res {
-            Ok(out) if out.status.success() => {
-                self.volumes = crate::fs_model::list_volumes();
-                self.show_toast(tr("Device ejected"), false, cx);
-                if matches!(&self.active().place, PlaceKind::Directory(cur) if cur.starts_with(&vol_path)) {
-                    self.navigate_to(PlaceKind::Directory(home_dir()), cx);
-                } else {
-                    self.reload_active_tab(cx);
+    pub(super) fn mount_volume_action(
+        &mut self,
+        device: String,
+        open_in_new_tab: bool,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |weak, cx| {
+            let (result, volumes) = cx
+                .background_executor()
+                .spawn(async move {
+                    let res = crate::fs_ops::mount_volume(&device);
+                    let vols = crate::fs_model::list_volumes();
+                    (res, vols)
+                })
+                .await;
+
+            let _ = weak.update(cx, |this, cx| {
+                this.volumes = volumes;
+                match result {
+                    Ok(mp) => {
+                        let place = PlaceKind::Directory(mp);
+                        if open_in_new_tab {
+                            this.open_new_tab(place, cx);
+                        } else {
+                            this.navigate_to(place, cx);
+                        }
+                    }
+                    Err(err) => {
+                        this.show_toast(err.to_string(), true, cx);
+                    }
                 }
-            }
-            Ok(out) => {
-                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                self.show_toast(
-                    if err.is_empty() {
-                        tr("Unable to eject").to_string()
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn eject_volume(&mut self, vol_path: PathBuf, cx: &mut Context<Self>) {
+        cx.spawn(async move |weak, cx| {
+            let (res, volumes, vol_path) = cx
+                .background_executor()
+                .spawn(async move {
+                    #[cfg(target_os = "macos")]
+                    let res = std::process::Command::new("diskutil")
+                        .arg("eject")
+                        .arg(&vol_path)
+                        .output();
+
+                    #[cfg(target_os = "linux")]
+                    let res = std::process::Command::new("gio")
+                        .args(["mount", "-u"])
+                        .arg(&vol_path)
+                        .output()
+                        .or_else(|_| {
+                            std::process::Command::new("umount")
+                                .arg(&vol_path)
+                                .output()
+                        });
+
+                    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+                    let res: std::io::Result<std::process::Output> = Err(std::io::Error::new(
+                        std::io::ErrorKind::Unsupported,
+                        "Eject is not supported on this platform",
+                    ));
+
+                    let vols = if res.as_ref().is_ok_and(|out| out.status.success()) {
+                        Some(crate::fs_model::list_volumes())
                     } else {
-                        err
-                    },
-                    true,
-                    cx,
-                );
-            }
-            Err(e) => self.show_toast(e.to_string(), true, cx),
-        }
+                        None
+                    };
+                    (res, vols, vol_path)
+                })
+                .await;
+
+            let _ = weak.update(cx, |this, cx| match res {
+                Ok(out) if out.status.success() => {
+                    if let Some(vols) = volumes {
+                        this.volumes = vols;
+                    }
+                    this.show_toast(tr("Device ejected"), false, cx);
+                    if matches!(&this.active().place, PlaceKind::Directory(cur) if cur.starts_with(&vol_path)) {
+                        this.navigate_to(PlaceKind::Directory(home_dir()), cx);
+                    } else {
+                        this.reload_active_tab_entries(cx);
+                    }
+                }
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    this.show_toast(
+                        if err.is_empty() {
+                            tr("Unable to eject").to_string()
+                        } else {
+                            err
+                        },
+                        true,
+                        cx,
+                    );
+                }
+                Err(e) => this.show_toast(e.to_string(), true, cx),
+            });
+        })
+        .detach();
     }
 }

@@ -51,7 +51,8 @@ fn perceived_luma(c: (u8, u8, u8)) -> f32 {
     (0.299 * f32::from(c.0) + 0.587 * f32::from(c.1) + 0.114 * f32::from(c.2)) / 255.0
 }
 
-fn macos_accent_rgb(is_dark: bool) -> Option<(u8, u8, u8)> {
+#[cfg(target_os = "macos")]
+fn system_accent_rgb(is_dark: bool) -> Option<(u8, u8, u8)> {
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -94,7 +95,108 @@ fn macos_accent_rgb(is_dark: bool) -> Option<(u8, u8, u8)> {
     result.get()
 }
 
-pub fn observe_system_colors(tx: async_channel::Sender<()>) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemAppearanceEvent {
+    AccentColorChanged,
+    TextScaleChanged,
+}
+
+#[cfg(target_os = "linux")]
+static ACCENT_RGB_CACHE: parking_lot::RwLock<Option<Option<(u8, u8, u8)>>> =
+    parking_lot::RwLock::new(None);
+
+#[cfg(target_os = "linux")]
+static INITIAL_TEXT_SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "linux")]
+static TEXT_SCALE_CACHE: parking_lot::RwLock<Option<f32>> = parking_lot::RwLock::new(None);
+
+#[cfg(target_os = "linux")]
+fn parse_text_scale_factor(raw: &str) -> Option<f32> {
+    let val: f64 = raw.trim().parse().ok()?;
+    if !val.is_finite() || val <= 0.0 {
+        return None;
+    }
+    Some((val as f32).clamp(0.5, 3.0))
+}
+
+#[cfg(target_os = "linux")]
+fn query_system_text_scale_factor() -> Option<f32> {
+    let out = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "text-scaling-factor"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&out.stdout);
+    parse_text_scale_factor(&raw)
+}
+
+#[cfg(target_os = "linux")]
+pub fn initial_text_scale_factor() -> f32 {
+    *INITIAL_TEXT_SCALE.get_or_init(|| query_system_text_scale_factor().unwrap_or(1.0))
+}
+
+#[cfg(target_os = "linux")]
+pub fn current_system_text_scale_factor() -> f32 {
+    if let Some(cached) = *TEXT_SCALE_CACHE.read() {
+        return cached;
+    }
+    let scale = initial_text_scale_factor();
+    *TEXT_SCALE_CACHE.write() = Some(scale);
+    scale
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_cached_text_scale_factor(scale: f32) {
+    if scale.is_finite() && scale > 0.0 {
+        *TEXT_SCALE_CACHE.write() = Some(scale.clamp(0.5, 3.0));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn query_system_accent_rgb() -> Option<(u8, u8, u8)> {
+    let out = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "accent-color"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&out.stdout);
+    let name = raw.trim().trim_matches('\'').trim_matches('"');
+    match name {
+        "blue" => Some((0x35, 0x84, 0xe4)),
+        "teal" => Some((0x21, 0x90, 0xa4)),
+        "green" => Some((0x3a, 0x94, 0x4a)),
+        "yellow" => Some((0xc8, 0x88, 0x00)),
+        "orange" => Some((0xed, 0x5b, 0x00)),
+        "red" => Some((0xe6, 0x2d, 0x42)),
+        "pink" => Some((0xd5, 0x61, 0x99)),
+        "purple" => Some((0x91, 0x41, 0xac)),
+        "slate" => Some((0x6f, 0x83, 0x96)),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn system_accent_rgb(_is_dark: bool) -> Option<(u8, u8, u8)> {
+    if let Some(cached) = *ACCENT_RGB_CACHE.read() {
+        return cached;
+    }
+    let queried = query_system_accent_rgb();
+    *ACCENT_RGB_CACHE.write() = Some(queried);
+    queried
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn system_accent_rgb(_is_dark: bool) -> Option<(u8, u8, u8)> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+pub fn observe_system_colors(tx: async_channel::Sender<SystemAppearanceEvent>) {
     use std::ptr::NonNull;
 
     use block2::RcBlock;
@@ -104,7 +206,7 @@ pub fn observe_system_colors(tx: async_channel::Sender<()>) {
     let center = NSNotificationCenter::defaultCenter();
     let main_queue = NSOperationQueue::mainQueue();
     let block = RcBlock::new(move |_: NonNull<NSNotification>| {
-        let _ = tx.try_send(());
+        let _ = tx.try_send(SystemAppearanceEvent::AccentColorChanged);
     });
     let name = unsafe { NSSystemColorsDidChangeNotification };
     let observer = unsafe {
@@ -112,6 +214,55 @@ pub fn observe_system_colors(tx: async_channel::Sender<()>) {
     };
     std::mem::forget(observer);
 }
+
+#[cfg(target_os = "linux")]
+pub fn observe_system_colors(tx: async_channel::Sender<SystemAppearanceEvent>) {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    // Capture the baseline Xft.dpi / text-scaling-factor before any live changes happen.
+    let _ = initial_text_scale_factor();
+
+    std::thread::spawn(move || {
+        let Ok(mut child) = Command::new("gsettings")
+            .args(["monitor", "org.gnome.desktop.interface"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return;
+        };
+        let Some(stdout) = child.stdout.take() else {
+            return;
+        };
+        let reader = BufReader::new(stdout);
+        for line in reader.lines() {
+            let Ok(line) = line else {
+                break;
+            };
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("text-scaling-factor:") {
+                if let Some(scale) = parse_text_scale_factor(rest) {
+                    set_cached_text_scale_factor(scale);
+                    if tx.try_send(SystemAppearanceEvent::TextScaleChanged).is_err() {
+                        break;
+                    }
+                }
+            } else if trimmed.starts_with("accent-color:") {
+                *ACCENT_RGB_CACHE.write() = Some(query_system_accent_rgb());
+                if tx.try_send(SystemAppearanceEvent::AccentColorChanged).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn observe_system_colors(_tx: async_channel::Sender<SystemAppearanceEvent>) {}
 
 impl AdwaitaTheme {
     pub fn themed_icon_path(&self, raw_path: &'static str) -> SharedString {
@@ -139,7 +290,7 @@ impl AdwaitaTheme {
     }
 
     pub fn light() -> Self {
-        let custom = macos_accent_rgb(false);
+        let custom = system_accent_rgb(false);
         let accent_tuple = custom.unwrap_or((0x35, 0x84, 0xe4));
         let accent_u32 = rgb_u32(accent_tuple);
         let accent_fg = if perceived_luma(accent_tuple) > 0.68 {
@@ -153,7 +304,10 @@ impl AdwaitaTheme {
             is_dark: false,
             window_bg: rgb(0xfafafb).into(),
             view_bg: rgb(0xffffff).into(),
+            #[cfg(target_os = "macos")]
             sidebar_bg: Hsla::from(rgb(0xf2f2f4)).opacity(0.86),
+            #[cfg(not(target_os = "macos"))]
+            sidebar_bg: rgb(0xf2f2f4).into(),
             headerbar_bg: rgb(0xf3f3f5).into(),
             card_bg: rgb(0xf6f6f7).into(),
             elevated_bg: rgb(0xffffff).into(),
@@ -178,7 +332,7 @@ impl AdwaitaTheme {
     }
 
     pub fn dark() -> Self {
-        let custom = macos_accent_rgb(true);
+        let custom = system_accent_rgb(true);
         let accent_tuple = custom.unwrap_or((0x35, 0x84, 0xe4));
         let accent_u32 = rgb_u32(accent_tuple);
         let light_accent = custom
@@ -195,7 +349,10 @@ impl AdwaitaTheme {
             is_dark: true,
             window_bg: rgb(0x222226).into(),
             view_bg: rgb(0x1e1e22).into(),
+            #[cfg(target_os = "macos")]
             sidebar_bg: Hsla::from(rgb(0x28282c)).opacity(0.78),
+            #[cfg(not(target_os = "macos"))]
+            sidebar_bg: rgb(0x28282c).into(),
             headerbar_bg: rgb(0x28282d).into(),
             card_bg: rgb(0x303036).into(),
             elevated_bg: rgb(0x36363d).into(),
@@ -270,5 +427,18 @@ mod tests {
                 .as_ref(),
             "adwaita/places/user-trash.svg"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn text_scale_factor_parsing_validates_and_clamps() {
+        assert_eq!(parse_text_scale_factor("1.0\n"), Some(1.0));
+        assert_eq!(parse_text_scale_factor(" 1.25 "), Some(1.25));
+        assert_eq!(parse_text_scale_factor("0.1"), Some(0.5));
+        assert_eq!(parse_text_scale_factor("8.0"), Some(3.0));
+        assert_eq!(parse_text_scale_factor("0.0"), None);
+        assert_eq!(parse_text_scale_factor("-1.5"), None);
+        assert_eq!(parse_text_scale_factor("NaN"), None);
+        assert_eq!(parse_text_scale_factor("abc"), None);
     }
 }

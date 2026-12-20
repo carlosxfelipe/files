@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use gpui::{AnimationExt, Context, MouseButton, SharedString, div, img, prelude::*, px, svg};
+use gpui::{AnimationExt, Context, MouseButton, SharedString, div, img, prelude::*, rems, svg};
 
-use crate::app_state::AppState;
+use crate::app_state::{AppState, sp};
 use crate::config::CustomFolderIcon;
 use crate::fs_model::{FileEntry, PlaceKind, format_size};
 use crate::i18n::tr;
@@ -178,14 +178,14 @@ impl FilesWindow {
         };
 
         let icon_el = if let Some((icon_src, contain)) = custom_or_app_icon {
-            let mut el = img(icon_src).size(px(icon_px));
+            let mut el = img(icon_src).size(sp(icon_px));
             if contain {
                 el = el.object_fit(gpui::ObjectFit::Contain);
             }
             el.into_any_element()
         } else if show_thumbs && entry.is_image_previewable {
             div()
-                .size(px(icon_px))
+                .size(sp(icon_px))
                 .rounded_md()
                 .overflow_hidden()
                 .bg(theme.card_bg)
@@ -196,13 +196,13 @@ impl FilesWindow {
                 .justify_center()
                 .child(
                     img(entry.path.clone())
-                        .size(px(icon_px))
+                        .size(sp(icon_px))
                         .object_fit(gpui::ObjectFit::Cover),
                 )
                 .into_any_element()
         } else if let Some(thumb_path) = video_thumb {
             div()
-                .size(px(icon_px))
+                .size(sp(icon_px))
                 .rounded_md()
                 .overflow_hidden()
                 .bg(theme.card_bg)
@@ -214,7 +214,7 @@ impl FilesWindow {
                 .justify_center()
                 .child(
                     img(thumb_path)
-                        .size(px(icon_px))
+                        .size(sp(icon_px))
                         .object_fit(gpui::ObjectFit::Cover),
                 )
                 .child(
@@ -222,7 +222,7 @@ impl FilesWindow {
                         .absolute()
                         .bottom_1()
                         .right_1()
-                        .size(px(18.0))
+                        .size(sp(18.0))
                         .rounded_full()
                         .bg(gpui::black().opacity(0.62))
                         .flex()
@@ -231,20 +231,20 @@ impl FilesWindow {
                         .child(
                             svg()
                                 .path("icons/play.svg")
-                                .size(px(10.0))
+                                .size(sp(10.0))
                                 .text_color(gpui::white()),
                         ),
                 )
                 .into_any_element()
         } else {
             img(icon_asset.clone())
-                .size(px(icon_px))
+                .size(sp(icon_px))
                 .into_any_element()
         };
 
         div()
             .id(("grid-item", idx))
-            .w(px(cell_w))
+            .w(sp(cell_w))
             .px_1p5()
             .py_2()
             .rounded_lg()
@@ -337,7 +337,7 @@ impl FilesWindow {
                     div().absolute().top_1p5().right_1p5().child(
                         svg()
                             .path("icons/star-filled.svg")
-                            .size(px(12.0))
+                            .size(sp(12.0))
                             .text_color(theme.star_color),
                     ),
                 )
@@ -348,7 +348,7 @@ impl FilesWindow {
                     .w_full()
                     .min_w_0()
                     .text_xs()
-                    .line_height(px(15.0))
+                    .line_height(rems(15.0 / 16.0))
                     .font_weight(if is_selected {
                         gpui::FontWeight::SEMIBOLD
                     } else {
@@ -363,7 +363,7 @@ impl FilesWindow {
             .when(!sub_label.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_size(px(10.5))
+                        .text_size(rems(10.5 / 16.0))
                         .text_color(theme.text_muted)
                         .child(sub_label),
                 )
@@ -385,7 +385,7 @@ impl FilesWindow {
             .child(
                 svg()
                     .path("icons/spinner.svg")
-                    .size(px(32.0))
+                    .size(sp(32.0))
                     .text_color(theme.accent)
                     .with_animation(
                         "view-loading-spinner",
@@ -450,7 +450,7 @@ impl FilesWindow {
             .child(
                 svg()
                     .path(icon)
-                    .size(px(56.0))
+                    .size(sp(56.0))
                     .text_color(theme.text_muted.opacity(0.45)),
             )
             .child(

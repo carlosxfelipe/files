@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use gpui::{Context, CursorStyle, MouseButton, MouseDownEvent, Window, div, prelude::*, px, svg};
 
-use crate::app_state::{AppState, notify_all_windows_user_data};
+use crate::app_state::{AppState, notify_all_windows_user_data, sp};
 use crate::config::{QuickAccessItem, standard_dirs};
 use crate::fs_model::{PlaceKind, format_size};
 use crate::i18n::tr;
@@ -23,11 +23,14 @@ impl FilesWindow {
         let active_place = &self.active().place;
         let bookmarks = cx.global::<AppState>().user_data.bookmarks.clone();
         let quick_access = cx.global::<AppState>().settings.quick_access.clone();
+        #[cfg(target_os = "macos")]
         let top_pad = if !window.is_fullscreen() {
             px(44.0)
         } else {
             px(12.0)
         };
+        #[cfg(not(target_os = "macos"))]
+        let top_pad = sp(12.0);
 
         let mut places: Vec<(&'static str, String, PlaceKind)> = Vec::new();
         for item in QuickAccessItem::ALL {
@@ -119,7 +122,7 @@ impl FilesWindow {
                 .cursor_pointer()
                 .mx_2()
                 .px_2p5()
-                .py(px(6.0))
+                .py(sp(6.0))
                 .rounded_md()
                 .border_1()
                 .border_color(gpui::transparent_black())
@@ -194,7 +197,7 @@ impl FilesWindow {
                         .items_center()
                         .gap_2p5()
                         .min_w_0()
-                        .child(svg().path(icon).size(px(15.0)).flex_shrink_0().text_color(icon_color))
+                        .child(svg().path(icon).size(sp(15.0)).flex_shrink_0().text_color(icon_color))
                         .child(
                             div()
                                 .text_sm()
@@ -219,7 +222,7 @@ impl FilesWindow {
                             .opacity(0.0)
                             .group_hover("sidebar-row", |s| s.opacity(0.75))
                             .hover(|s| s.opacity(1.0))
-                            .p(px(2.0))
+                            .p(sp(2.0))
                             .rounded_sm()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |_, _, _, cx| {
@@ -231,7 +234,7 @@ impl FilesWindow {
                             .child(
                                 svg()
                                     .path("icons/close.svg")
-                                    .size(px(11.0))
+                                    .size(sp(11.0))
                                     .text_color(theme.text_muted),
                             ),
                     )
@@ -240,13 +243,16 @@ impl FilesWindow {
 
         let sidebar_width = self.effective_sidebar_width(window);
         let resizing = self.sidebar_resizing.is_some();
+        let corners = self.client_corner_radii(window);
 
         div()
-            .w(px(sidebar_width))
+            .w(sp(sidebar_width))
             .flex_shrink_0()
             .h_full()
             .relative()
             .bg(theme.sidebar_bg)
+            .rounded_tl(corners.top_left)
+            .rounded_bl(corners.bottom_left)
             .border_r_1()
             .border_color(if resizing { theme.accent } else { theme.border })
             .flex()
@@ -271,7 +277,7 @@ impl FilesWindow {
                     .pb_3()
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(sp(2.0))
                     .when(has_places, |d| {
                         d.child(
                             div()
@@ -334,7 +340,100 @@ impl FilesWindow {
                                     .child(tr("Locations")),
                             )
                         .children(self.volumes.iter().enumerate().map(|(i, vol)| {
-                            let target = PlaceKind::Directory(vol.mount_point.clone());
+                            let vol_name = vol.name.clone();
+                            let Some(mp) = vol.mount_point.clone() else {
+                                // Unmounted drive / partition: clicking mounts and opens it.
+                                let dev = vol.device.clone().unwrap_or_default();
+                                let dev_click = dev.clone();
+                                let dev_mid = dev.clone();
+                                let dev_ctx = dev;
+                                let size_label = (vol.total_bytes > 0)
+                                    .then(|| format_size(vol.total_bytes));
+
+                                return div()
+                                    .id(("sb-vol-unmounted", i))
+                                    .cursor_pointer()
+                                    .mx_2()
+                                    .px_2p5()
+                                    .py(sp(6.0))
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(gpui::transparent_black())
+                                    .hover(|s| s.bg(theme.hover_bg))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_mouse_down(
+                                        MouseButton::Middle,
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if !dev_mid.is_empty() {
+                                                this.mount_volume_action(dev_mid.clone(), true, cx);
+                                            }
+                                        }),
+                                    )
+                                    .on_mouse_down(
+                                        MouseButton::Right,
+                                        cx.listener(
+                                            move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                                cx.stop_propagation();
+                                                this.focus_handle.focus(window, cx);
+                                                if !dev_ctx.is_empty() {
+                                                    this.open_unmounted_volume_menu(
+                                                        event.position,
+                                                        dev_ctx.clone(),
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }
+                                            },
+                                        ),
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.focus_handle.focus(window, cx);
+                                        if !dev_click.is_empty() {
+                                            this.mount_volume_action(dev_click.clone(), false, cx);
+                                        }
+                                    }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2p5()
+                                            .min_w_0()
+                                            .child(
+                                                svg()
+                                                    .path("icons/drive.svg")
+                                                    .size(sp(15.0))
+                                                    .flex_shrink_0()
+                                                    .text_color(theme.text_muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(theme.text_secondary)
+                                                    .truncate()
+                                                    .child(vol_name),
+                                            ),
+                                    )
+                                    .when_some(size_label, |d, lbl| {
+                                        d.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .whitespace_nowrap()
+                                                .text_xs()
+                                                .text_color(theme.text_muted)
+                                                .child(lbl),
+                                        )
+                                    })
+                                    .into_any_element();
+                            };
+
+                            let target = PlaceKind::Directory(mp.clone());
                             let selected = active_place == &target;
                             let used = vol.total_bytes.saturating_sub(vol.available_bytes);
                             let ratio = if vol.total_bytes > 0 {
@@ -342,15 +441,13 @@ impl FilesWindow {
                             } else {
                                 0.0
                             };
-                            let vol_name = vol.name.clone();
                             let free_label =
                                 format!("{} {}", format_size(vol.available_bytes), tr("free"));
 
                             let target_mid = target.clone();
                             let target_ctx = target.clone();
-                            let vol_drop_exec = vol.mount_point.clone();
-                            let vol_eject = (vol.mount_point != std::path::Path::new("/"))
-                                .then(|| vol.mount_point.clone());
+                            let vol_drop_exec = mp.clone();
+                            let vol_eject = (mp != std::path::Path::new("/")).then_some(mp);
                             let vol_accent = theme.accent;
 
                             let vol_row = div()
@@ -358,7 +455,7 @@ impl FilesWindow {
                                 .cursor_pointer()
                                 .mx_2()
                                 .px_2p5()
-                                .py(px(6.0))
+                                .py(sp(6.0))
                                 .rounded_md()
                                 .border_1()
                                 .border_color(gpui::transparent_black())
@@ -370,7 +467,7 @@ impl FilesWindow {
                                 .hover(|s| s.bg(theme.hover_bg))
                                 .flex()
                                 .flex_col()
-                                .gap(px(4.0))
+                                .gap(sp(4.0))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .on_mouse_down(
                                     MouseButton::Middle,
@@ -422,7 +519,7 @@ impl FilesWindow {
                                                 .child(
                                                     svg()
                                                         .path("icons/drive.svg")
-                                                        .size(px(15.0))
+                                                        .size(sp(15.0))
                                                         .flex_shrink_0()
                                                         .text_color(theme.text_secondary),
                                                 )
@@ -452,7 +549,7 @@ impl FilesWindow {
                                                         div()
                                                             .id(("sb-vol-eject", i))
                                                             .cursor_pointer()
-                                                            .p(px(2.0))
+                                                            .p(sp(2.0))
                                                             .rounded_sm()
                                                             .hover(|s| s.bg(theme.hover_bg))
                                                             .on_mouse_down(
@@ -470,7 +567,7 @@ impl FilesWindow {
                                                             .child(
                                                                 svg()
                                                                     .path("icons/eject.svg")
-                                                                    .size(px(15.0))
+                                                                    .size(sp(15.0))
                                                                     .text_color(theme.text_muted),
                                                             ),
                                                     )
@@ -479,7 +576,7 @@ impl FilesWindow {
                                 )
                                 .child(
                                     div()
-                                        .h(px(3.0))
+                                        .h(sp(3.0))
                                         .w_full()
                                         .rounded_full()
                                         .bg(theme.text.opacity(0.10))
@@ -496,6 +593,7 @@ impl FilesWindow {
                                                 }),
                                         ),
                                 )
+                                .into_any_element()
                         }))
                     }),
             )

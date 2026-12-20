@@ -2,11 +2,11 @@ use std::path::PathBuf;
 
 use gpui::{
     Context, ExternalPaths, FocusHandle, Focusable, KeyDownEvent, MouseButton, PathPromptOptions,
-    WeakEntity, Window, div, img, prelude::*, px, svg,
+    WeakEntity, Window, div, img, prelude::*, svg,
 };
 
 use crate::app_state::{
-    AppState, HELP_REPO_URL, activate_and_deminiaturize, notify_all_windows_user_data,
+    AppState, HELP_REPO_URL, activate_and_deminiaturize, notify_all_windows_user_data, sp,
     spawn_new_window,
 };
 use crate::assets::{ADWAITA_FOLDER_ICONS, FOLDER_COLOR_SWATCHES, resolve_adwaita_folder_icon};
@@ -36,7 +36,7 @@ impl ShortcutsWindow {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+        if ks.key == "escape" || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w") {
             window.remove_window();
         }
     }
@@ -53,6 +53,7 @@ impl Render for ShortcutsWindow {
         let theme = cx.global::<AppState>().theme_for(window.appearance());
         let kbd_bg = theme.text.opacity(0.09);
 
+        #[cfg(target_os = "macos")]
         let sections: &[(&str, &[(&str, &str)])] = &[
             (
                 tr("General"),
@@ -108,6 +109,62 @@ impl Render for ShortcutsWindow {
             ),
         ];
 
+        #[cfg(not(target_os = "macos"))]
+        let sections: &[(&str, &[(&str, &str)])] = &[
+            (
+                tr("General"),
+                &[
+                    (tr("New Tab"), "Ctrl+T"),
+                    (tr("New Window"), "Ctrl+N"),
+                    (tr("Close Tab"), "Ctrl+W"),
+                    (tr("Toggle Sidebar"), "F9"),
+                    (tr("Preferences"), "Ctrl+,"),
+                    (tr("Keyboard Shortcuts"), "Ctrl+?"),
+                    (tr("Help"), "F1"),
+                ],
+            ),
+            (
+                tr("Navigation"),
+                &[
+                    (tr("Go Back"), "Alt+←"),
+                    (tr("Go Forward"), "Alt+→"),
+                    (tr("Parent Folder"), "Alt+↑"),
+                    (tr("Home"), "Alt+Home"),
+                    (tr("Enter Location"), "Ctrl+L"),
+                    (tr("Search"), "Ctrl+F"),
+                    (tr("Reload"), "Ctrl+R / F5"),
+                ],
+            ),
+            (
+                tr("View"),
+                &[
+                    (tr("Grid View"), "Ctrl+1"),
+                    (tr("List View"), "Ctrl+2"),
+                    (tr("Show Hidden Files"), "Ctrl+H"),
+                    (tr("Zoom In"), "Ctrl++"),
+                    (tr("Zoom Out"), "Ctrl+-"),
+                    (tr("Reset Zoom"), "Ctrl+0"),
+                ],
+            ),
+            (
+                tr("Editing"),
+                &[
+                    (tr("Undo"), "Ctrl+Z"),
+                    (tr("Redo"), "Ctrl+Shift+Z"),
+                    (tr("New Folder"), "Ctrl+Shift+N"),
+                    (tr("Rename"), "F2"),
+                    (tr("Copy"), "Ctrl+C"),
+                    (tr("Cut"), "Ctrl+X"),
+                    (tr("Paste"), "Ctrl+V"),
+                    (tr("Duplicate"), "Ctrl+D"),
+                    (tr("Select All"), "Ctrl+A"),
+                    (tr("Move to Trash"), "Delete"),
+                    (tr("Delete Permanently"), "Shift+Delete"),
+                    (tr("Properties"), "Ctrl+I / Alt+Enter"),
+                ],
+            ),
+        ];
+
         div()
             .id("shortcuts-root")
             .track_focus(&self.focus_handle)
@@ -154,7 +211,7 @@ impl Render for ShortcutsWindow {
                                 row.child(*label).child(
                                     div()
                                         .px_2()
-                                        .py(px(2.0))
+                                        .py(sp(2.0))
                                         .rounded_md()
                                         .bg(kbd_bg)
                                         .text_xs()
@@ -182,7 +239,7 @@ impl AboutWindow {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+        if ks.key == "escape" || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w") {
             window.remove_window();
         }
     }
@@ -211,7 +268,7 @@ impl Render for AboutWindow {
             .items_center()
             .justify_center()
             .gap_3()
-            .child(img("icons/app.svg").size(px(72.0)))
+            .child(img("icons/app.svg").size(sp(72.0)))
             .child(
                 div()
                     .text_xl()
@@ -273,6 +330,7 @@ pub struct PropertiesWindow {
     icon_error: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
 fn hide_min_zoom_traffic_lights(window: &mut Window) {
     use objc2_app_kit::{NSView, NSWindowButton};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -291,6 +349,9 @@ fn hide_min_zoom_traffic_lights(window: &mut Window) {
         }
     }
 }
+
+#[cfg(not(target_os = "macos"))]
+fn hide_min_zoom_traffic_lights(_window: &mut Window) {}
 
 impl PropertiesWindow {
     pub fn new(
@@ -335,7 +396,7 @@ impl PropertiesWindow {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+        if ks.key == "escape" || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w") {
             window.remove_window();
         }
     }
@@ -562,7 +623,7 @@ impl Render for PropertiesWindow {
         let parent_window_for_nav = self.parent_window.clone();
 
         let adw_prop_row = |label: &'static str, val: String, first: bool| {
-            let mut r = div().px_4().py_2p5().flex().flex_col().gap(px(2.0));
+            let mut r = div().px_4().py_2p5().flex().flex_col().gap(sp(2.0));
             if !first {
                 r = r.border_t_1().border_color(theme.subtle_border);
             }
@@ -592,7 +653,7 @@ impl Render for PropertiesWindow {
             .flex_col()
             .child(
                 div()
-                    .h(px(40.0))
+                    .h(sp(40.0))
                     .px_3()
                     .flex()
                     .items_center()
@@ -601,7 +662,7 @@ impl Render for PropertiesWindow {
                         div()
                             .id("props-star")
                             .cursor_pointer()
-                            .size(px(28.0))
+                            .size(sp(28.0))
                             .rounded_full()
                             .hover(|s| s.bg(theme.hover_bg))
                             .flex()
@@ -648,7 +709,7 @@ impl Render for PropertiesWindow {
                                     } else {
                                         "icons/star.svg"
                                     })
-                                    .size(px(15.0))
+                                    .size(sp(15.0))
                                     .text_color(if is_starred {
                                         theme.star_color
                                     } else {
@@ -676,7 +737,7 @@ impl Render for PropertiesWindow {
                             .gap_1p5()
                             .child(if can_customize_icon {
                                 let drop_accent = theme.accent;
-                                let mut icon_img = img(header_icon_src).size(px(88.0));
+                                let mut icon_img = img(header_icon_src).size(sp(88.0));
                                 if header_icon_contain {
                                     icon_img = icon_img.object_fit(gpui::ObjectFit::Contain);
                                 }
@@ -736,7 +797,7 @@ impl Render for PropertiesWindow {
                                             .absolute()
                                             .bottom_1()
                                             .right_1()
-                                            .size(px(24.0))
+                                            .size(sp(24.0))
                                             .rounded_full()
                                             .bg(theme.elevated_bg)
                                             .border_1()
@@ -748,13 +809,13 @@ impl Render for PropertiesWindow {
                                             .child(
                                                 svg()
                                                     .path("icons/edit.svg")
-                                                    .size(px(12.0))
+                                                    .size(sp(12.0))
                                                     .text_color(theme.text_secondary),
                                             ),
                                     )
                                     .into_any_element()
                             } else {
-                                let mut icon_img = img(header_icon_src).size(px(88.0));
+                                let mut icon_img = img(header_icon_src).size(sp(88.0));
                                 if header_icon_contain {
                                     icon_img = icon_img.object_fit(gpui::ObjectFit::Contain);
                                 }
@@ -766,7 +827,7 @@ impl Render for PropertiesWindow {
                                     .text_lg()
                                     .font_weight(gpui::FontWeight::BOLD)
                                     .text_center()
-                                    .max_w(px(360.0))
+                                    .max_w(sp(360.0))
                                     .truncate()
                                     .child(entry.name.clone()),
                             )
@@ -821,9 +882,9 @@ impl Render for PropertiesWindow {
                                             div()
                                                 .id("props-color-default")
                                                 .cursor_pointer()
-                                                .size(px(22.0))
+                                                .size(sp(22.0))
                                                 .rounded_full()
-                                                .p(px(2.0))
+                                                .p(sp(2.0))
                                                 .border_2()
                                                 .border_color(if is_default_color {
                                                     theme.text
@@ -859,9 +920,9 @@ impl Render for PropertiesWindow {
                                                 div()
                                                     .id(("props-color-opt", idx))
                                                     .cursor_pointer()
-                                                    .size(px(22.0))
+                                                    .size(sp(22.0))
                                                     .rounded_full()
-                                                    .p(px(2.0))
+                                                    .p(sp(2.0))
                                                     .border_2()
                                                     .border_color(if selected {
                                                         theme.text
@@ -917,7 +978,7 @@ impl Render for PropertiesWindow {
                                                 div()
                                                     .id(("props-icon-opt", idx))
                                                     .cursor_pointer()
-                                                    .size(px(36.0))
+                                                    .size(sp(36.0))
                                                     .rounded_lg()
                                                     .border_1()
                                                     .border_color(if selected {
@@ -959,7 +1020,7 @@ impl Render for PropertiesWindow {
                                                         img(theme.themed_icon_path_with_color(
                                                             asset, swatch_hex,
                                                         ))
-                                                        .size(px(24.0)),
+                                                        .size(sp(24.0)),
                                                     )
                                             },
                                         )),
@@ -1047,7 +1108,7 @@ impl Render for PropertiesWindow {
                                     .min_w_0()
                                     .flex()
                                     .flex_col()
-                                    .gap(px(2.0))
+                                    .gap(sp(2.0))
                                     .child(
                                         div()
                                             .text_xs()
@@ -1067,7 +1128,7 @@ impl Render for PropertiesWindow {
                                     div()
                                         .id("props-open-parent")
                                         .cursor_pointer()
-                                        .size(px(28.0))
+                                        .size(sp(28.0))
                                         .rounded_md()
                                         .hover(|s| s.bg(theme.hover_bg))
                                         .flex()
@@ -1118,7 +1179,7 @@ impl Render for PropertiesWindow {
                                         .child(
                                             svg()
                                                 .path("icons/folder.svg")
-                                                .size(px(15.0))
+                                                .size(sp(15.0))
                                                 .text_color(theme.text_secondary),
                                         ),
                                 )
