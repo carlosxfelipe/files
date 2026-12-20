@@ -57,6 +57,8 @@ use crate::thumbnails::{
 use dialogs::{ConfirmKind, ModalDialog};
 use tab::TabState;
 
+const SEARCH_DEBOUNCE_DELAY: Duration = Duration::from_millis(180);
+
 #[derive(Debug, Clone)]
 pub struct SidebarMenuState {
     pub position: Point<Pixels>,
@@ -417,7 +419,7 @@ impl FilesWindow {
                         let weak = weak.clone();
                         window.defer(cx, move |_, cx| {
                             let _ = weak.update(cx, |this, cx| {
-                                this.on_search_query_changed(q, cx);
+                                this.on_search_query_changed(q, false, cx);
                             });
                         });
                     }
@@ -715,7 +717,7 @@ impl FilesWindow {
         let idx = self.active_tab;
         if self.tabs[idx].search_open && !self.tabs[idx].search_query.trim().is_empty() {
             let q = self.tabs[idx].search_query.clone();
-            self.on_search_query_changed(q, cx);
+            self.on_search_query_changed(q, true, cx);
         } else {
             self.load_tab_entries(idx, cx);
         }
@@ -1022,7 +1024,7 @@ impl FilesWindow {
         cx.notify();
     }
 
-    fn on_search_query_changed(&mut self, query: String, cx: &mut Context<Self>) {
+    fn on_search_query_changed(&mut self, query: String, immediate: bool, cx: &mut Context<Self>) {
         let idx = self.active_tab;
         self.tabs[idx].cancel_search();
         self.tabs[idx].search_query = query.clone();
@@ -1050,6 +1052,7 @@ impl FilesWindow {
         let generation = self.tabs[idx].load_gen;
         let tab_id = self.tabs[idx].id;
         self.tabs[idx].loading = true;
+        cx.notify();
 
         let (recursive, show_hidden, starred) = {
             let st = cx.global::<AppState>();
@@ -1061,6 +1064,21 @@ impl FilesWindow {
         };
 
         cx.spawn(async move |weak, cx| {
+            if !immediate {
+                cx.background_executor().timer(SEARCH_DEBOUNCE_DELAY).await;
+                let still_current = weak
+                    .update(cx, |this, _| {
+                        this.tabs
+                            .iter()
+                            .find(|t| t.id == tab_id)
+                            .is_some_and(|t| t.should_run_debounced_search(generation, &cancel))
+                    })
+                    .unwrap_or(false);
+                if !still_current {
+                    return;
+                }
+            }
+
             let results = cx
                 .background_executor()
                 .spawn(async move {

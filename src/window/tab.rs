@@ -94,6 +94,15 @@ impl TabState {
         matches!(self.place, PlaceKind::Directory(_))
     }
 
+    /// Returns whether a debounced disk search for `generation` is still current and should start.
+    pub fn should_run_debounced_search(&self, generation: u64, cancel: &AtomicBool) -> bool {
+        self.load_gen == generation
+            && self.search_open
+            && self.place_supports_disk_search()
+            && !self.search_query.trim().is_empty()
+            && !cancel.load(Ordering::Relaxed)
+    }
+
     pub fn selected_entries(&self) -> Vec<FileEntry> {
         self.visible_entries
             .iter()
@@ -152,5 +161,40 @@ impl TabState {
         self.selected_paths.clear();
         self.anchor_index = None;
         self.focused_index = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TabState;
+    use crate::fs_model::PlaceKind;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn debounced_search_predicate_requires_current_active_directory_search() {
+        let mut tab = TabState::new(1, PlaceKind::Directory(PathBuf::from("/tmp")));
+        tab.search_open = true;
+        tab.search_query = "report".to_string();
+        tab.load_gen = 4;
+        let cancel = AtomicBool::new(false);
+
+        assert!(tab.should_run_debounced_search(4, &cancel));
+        assert!(!tab.should_run_debounced_search(3, &cancel));
+
+        cancel.store(true, Ordering::Relaxed);
+        assert!(!tab.should_run_debounced_search(4, &cancel));
+        cancel.store(false, Ordering::Relaxed);
+
+        tab.search_query = "   ".to_string();
+        assert!(!tab.should_run_debounced_search(4, &cancel));
+        tab.search_query = "report".to_string();
+
+        tab.search_open = false;
+        assert!(!tab.should_run_debounced_search(4, &cancel));
+        tab.search_open = true;
+
+        tab.place = PlaceKind::Trash;
+        assert!(!tab.should_run_debounced_search(4, &cancel));
     }
 }

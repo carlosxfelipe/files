@@ -98,6 +98,7 @@ fn system_accent_rgb(is_dark: bool) -> Option<(u8, u8, u8)> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemAppearanceEvent {
     AccentColorChanged,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     TextScaleChanged,
 }
 
