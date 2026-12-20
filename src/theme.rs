@@ -96,7 +96,11 @@ fn system_accent_rgb(is_dark: bool) -> Option<(u8, u8, u8)> {
 }
 
 #[cfg(target_os = "linux")]
-fn system_accent_rgb(_is_dark: bool) -> Option<(u8, u8, u8)> {
+static ACCENT_RGB_CACHE: parking_lot::RwLock<Option<Option<(u8, u8, u8)>>> =
+    parking_lot::RwLock::new(None);
+
+#[cfg(target_os = "linux")]
+fn query_system_accent_rgb() -> Option<(u8, u8, u8)> {
     let out = std::process::Command::new("gsettings")
         .args(["get", "org.gnome.desktop.interface", "accent-color"])
         .output()
@@ -118,6 +122,16 @@ fn system_accent_rgb(_is_dark: bool) -> Option<(u8, u8, u8)> {
         "slate" => Some((0x6f, 0x83, 0x96)),
         _ => None,
     }
+}
+
+#[cfg(target_os = "linux")]
+fn system_accent_rgb(_is_dark: bool) -> Option<(u8, u8, u8)> {
+    if let Some(cached) = *ACCENT_RGB_CACHE.read() {
+        return cached;
+    }
+    let queried = query_system_accent_rgb();
+    *ACCENT_RGB_CACHE.write() = Some(queried);
+    queried
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -165,7 +179,11 @@ pub fn observe_system_colors(tx: async_channel::Sender<()>) {
         };
         let reader = BufReader::new(stdout);
         for line in reader.lines() {
-            if line.is_err() || tx.try_send(()).is_err() {
+            if line.is_err() {
+                break;
+            }
+            *ACCENT_RGB_CACHE.write() = Some(query_system_accent_rgb());
+            if tx.try_send(()).is_err() {
                 break;
             }
         }

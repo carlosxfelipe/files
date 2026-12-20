@@ -1771,13 +1771,17 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |weak, cx| {
-            let result = cx
+            let (result, volumes) = cx
                 .background_executor()
-                .spawn(async move { crate::fs_ops::mount_volume(&device) })
+                .spawn(async move {
+                    let res = crate::fs_ops::mount_volume(&device);
+                    let vols = crate::fs_model::list_volumes();
+                    (res, vols)
+                })
                 .await;
 
             let _ = weak.update(cx, |this, cx| {
-                this.volumes = crate::fs_model::list_volumes();
+                this.volumes = volumes;
                 match result {
                     Ok(mp) => {
                         let place = PlaceKind::Directory(mp);
@@ -1798,52 +1802,69 @@ impl FilesWindow {
     }
 
     pub(super) fn eject_volume(&mut self, vol_path: PathBuf, cx: &mut Context<Self>) {
-        #[cfg(target_os = "macos")]
-        let res = std::process::Command::new("diskutil")
-            .arg("eject")
-            .arg(&vol_path)
-            .output();
+        cx.spawn(async move |weak, cx| {
+            let (res, volumes, vol_path) = cx
+                .background_executor()
+                .spawn(async move {
+                    #[cfg(target_os = "macos")]
+                    let res = std::process::Command::new("diskutil")
+                        .arg("eject")
+                        .arg(&vol_path)
+                        .output();
 
-        #[cfg(target_os = "linux")]
-        let res = std::process::Command::new("gio")
-            .args(["mount", "-u"])
-            .arg(&vol_path)
-            .output()
-            .or_else(|_| {
-                std::process::Command::new("umount")
-                    .arg(&vol_path)
-                    .output()
-            });
+                    #[cfg(target_os = "linux")]
+                    let res = std::process::Command::new("gio")
+                        .args(["mount", "-u"])
+                        .arg(&vol_path)
+                        .output()
+                        .or_else(|_| {
+                            std::process::Command::new("umount")
+                                .arg(&vol_path)
+                                .output()
+                        });
 
-        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-        let res: std::io::Result<std::process::Output> = Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "Eject is not supported on this platform",
-        ));
+                    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+                    let res: std::io::Result<std::process::Output> = Err(std::io::Error::new(
+                        std::io::ErrorKind::Unsupported,
+                        "Eject is not supported on this platform",
+                    ));
 
-        match res {
-            Ok(out) if out.status.success() => {
-                self.volumes = crate::fs_model::list_volumes();
-                self.show_toast(tr("Device ejected"), false, cx);
-                if matches!(&self.active().place, PlaceKind::Directory(cur) if cur.starts_with(&vol_path)) {
-                    self.navigate_to(PlaceKind::Directory(home_dir()), cx);
-                } else {
-                    self.reload_active_tab(cx);
-                }
-            }
-            Ok(out) => {
-                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                self.show_toast(
-                    if err.is_empty() {
-                        tr("Unable to eject").to_string()
+                    let vols = if res.as_ref().is_ok_and(|out| out.status.success()) {
+                        Some(crate::fs_model::list_volumes())
                     } else {
-                        err
-                    },
-                    true,
-                    cx,
-                );
-            }
-            Err(e) => self.show_toast(e.to_string(), true, cx),
-        }
+                        None
+                    };
+                    (res, vols, vol_path)
+                })
+                .await;
+
+            let _ = weak.update(cx, |this, cx| match res {
+                Ok(out) if out.status.success() => {
+                    if let Some(vols) = volumes {
+                        this.volumes = vols;
+                    }
+                    this.show_toast(tr("Device ejected"), false, cx);
+                    if matches!(&this.active().place, PlaceKind::Directory(cur) if cur.starts_with(&vol_path)) {
+                        this.navigate_to(PlaceKind::Directory(home_dir()), cx);
+                    } else {
+                        this.reload_active_tab_entries(cx);
+                    }
+                }
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    this.show_toast(
+                        if err.is_empty() {
+                            tr("Unable to eject").to_string()
+                        } else {
+                            err
+                        },
+                        true,
+                        cx,
+                    );
+                }
+                Err(e) => this.show_toast(e.to_string(), true, cx),
+            });
+        })
+        .detach();
     }
 }

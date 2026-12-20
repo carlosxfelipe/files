@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use directories::{ProjectDirs, UserDirs};
 use serde::{Deserialize, Serialize};
@@ -509,26 +510,71 @@ impl UserDataStore {
 }
 
 pub fn config_dir() -> PathBuf {
-    if let Some(proj) = ProjectDirs::from("org", "gnome", "files-gpui") {
-        proj.config_dir().to_path_buf()
-    } else {
-        home_dir().join(".config").join("files-gpui")
-    }
+    static CONFIG_DIR: OnceLock<PathBuf> = OnceLock::new();
+    CONFIG_DIR
+        .get_or_init(|| {
+            if let Some(proj) = ProjectDirs::from("org", "gnome", "files-gpui") {
+                proj.config_dir().to_path_buf()
+            } else {
+                home_dir_ref().join(".config").join("files-gpui")
+            }
+        })
+        .clone()
 }
 
 pub fn cache_dir() -> PathBuf {
-    if let Some(proj) = ProjectDirs::from("org", "gnome", "files-gpui") {
-        proj.cache_dir().to_path_buf()
-    } else {
-        home_dir().join(".cache").join("files-gpui")
-    }
+    static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
+    CACHE_DIR
+        .get_or_init(|| {
+            if let Some(proj) = ProjectDirs::from("org", "gnome", "files-gpui") {
+                proj.cache_dir().to_path_buf()
+            } else {
+                home_dir_ref().join(".cache").join("files-gpui")
+            }
+        })
+        .clone()
+}
+
+struct CachedUserDirPaths {
+    home: PathBuf,
+    desktop: Option<PathBuf>,
+    documents: Option<PathBuf>,
+    downloads: Option<PathBuf>,
+    music: Option<PathBuf>,
+    pictures: Option<PathBuf>,
+    videos: Option<PathBuf>,
+}
+
+fn cached_user_dirs() -> &'static CachedUserDirPaths {
+    static USER_DIRS: OnceLock<CachedUserDirPaths> = OnceLock::new();
+    USER_DIRS.get_or_init(|| {
+        let ud = UserDirs::new();
+        let home = ud
+            .as_ref()
+            .map(|u| u.home_dir().to_path_buf())
+            .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("/"));
+        let candidate = |p: Option<&Path>, fallback: &str| -> Option<PathBuf> {
+            Some(p.map(PathBuf::from).unwrap_or_else(|| home.join(fallback)))
+        };
+        CachedUserDirPaths {
+            desktop: candidate(ud.as_ref().and_then(|u| u.desktop_dir()), "Desktop"),
+            documents: candidate(ud.as_ref().and_then(|u| u.document_dir()), "Documents"),
+            downloads: candidate(ud.as_ref().and_then(|u| u.download_dir()), "Downloads"),
+            music: candidate(ud.as_ref().and_then(|u| u.audio_dir()), "Music"),
+            pictures: candidate(ud.as_ref().and_then(|u| u.picture_dir()), "Pictures"),
+            videos: candidate(ud.as_ref().and_then(|u| u.video_dir()), "Videos"),
+            home,
+        }
+    })
+}
+
+pub fn home_dir_ref() -> &'static Path {
+    &cached_user_dirs().home
 }
 
 pub fn home_dir() -> PathBuf {
-    UserDirs::new()
-        .map(|u| u.home_dir().to_path_buf())
-        .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("/"))
+    cached_user_dirs().home.clone()
 }
 
 pub struct StandardDirs {
@@ -542,24 +588,24 @@ pub struct StandardDirs {
 }
 
 pub fn standard_dirs() -> StandardDirs {
-    let ud = UserDirs::new();
-    let home = home_dir();
-    let check = |p: Option<&std::path::Path>, fallback: &str| -> Option<PathBuf> {
-        p.map(PathBuf::from)
+    let cached = cached_user_dirs();
+    let check = |p: &Option<PathBuf>, fallback: &str| -> Option<PathBuf> {
+        p.as_ref()
             .filter(|d| d.exists())
+            .cloned()
             .or_else(|| {
-                let fb = home.join(fallback);
+                let fb = cached.home.join(fallback);
                 fb.exists().then_some(fb)
             })
     };
     StandardDirs {
-        desktop: check(ud.as_ref().and_then(|u| u.desktop_dir()), "Desktop"),
-        documents: check(ud.as_ref().and_then(|u| u.document_dir()), "Documents"),
-        downloads: check(ud.as_ref().and_then(|u| u.download_dir()), "Downloads"),
-        music: check(ud.as_ref().and_then(|u| u.audio_dir()), "Music"),
-        pictures: check(ud.as_ref().and_then(|u| u.picture_dir()), "Pictures"),
-        videos: check(ud.as_ref().and_then(|u| u.video_dir()), "Videos"),
-        home,
+        desktop: check(&cached.desktop, "Desktop"),
+        documents: check(&cached.documents, "Documents"),
+        downloads: check(&cached.downloads, "Downloads"),
+        music: check(&cached.music, "Music"),
+        pictures: check(&cached.pictures, "Pictures"),
+        videos: check(&cached.videos, "Videos"),
+        home: cached.home.clone(),
     }
 }
 

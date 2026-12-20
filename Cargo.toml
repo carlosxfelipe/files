@@ -36,3 +36,6 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAlert", "NSAppearance", "NSBitmapImageRep", "NSBox", "NSButton", "NSClipView", "NSColor", "NSColorSpace", "NSControl", "NSEvent", "NSFont", "NSImage", "NSImageRep", "NSImageView", "NSLayoutAnchor", "NSLayoutConstraint", "NSMenu", "NSMenuItem", "NSProgressIndicator", "NSResponder", "NSScrollView", "NSSegmentedControl", "NSStackView", "NSSwitch", "NSTextField", "NSUserInterfaceLayout", "NSView", "NSWindow", "NSWorkspace", "block2"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2"] }
 raw-window-handle = "0.6"
+
+[profile.release]
+lto = "thin"

@@ -283,6 +283,8 @@ pub struct FilesWindow {
     pub sidebar_resizing: Option<SidebarResizeState>,
     pub col_resizing: Option<ColumnResizeState>,
     pub volumes: Vec<VolumeInfo>,
+    pub volumes_gen: u64,
+    pub last_reload_at: Instant,
     pub location_editing: bool,
     pub location_input: Entity<TextInput>,
     pub search_input: Entity<TextInput>,
@@ -350,7 +352,11 @@ impl FilesWindow {
             .detach();
 
         cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() && !this.active().search_open && this.modal.is_none() {
+            if window.is_window_active()
+                && !this.active().search_open
+                && this.modal.is_none()
+                && this.last_reload_at.elapsed() >= Duration::from_secs(2)
+            {
                 this.reload_active_tab(cx);
             }
         })
@@ -493,7 +499,9 @@ impl FilesWindow {
             sidebar_width,
             sidebar_resizing: None,
             col_resizing: None,
-            volumes: list_volumes(),
+            volumes: Vec::new(),
+            volumes_gen: 0,
+            last_reload_at: Instant::now(),
             location_editing: always_entry,
             location_input,
             search_input,
@@ -520,6 +528,7 @@ impl FilesWindow {
 
         win.sync_location_input_text(cx);
         win.load_tab_entries(0, cx);
+        win.refresh_volumes(cx);
         win
     }
 
@@ -682,8 +691,27 @@ impl FilesWindow {
         }
     }
 
-    pub fn reload_active_tab(&mut self, cx: &mut Context<Self>) {
-        self.volumes = list_volumes();
+    pub(super) fn refresh_volumes(&mut self, cx: &mut Context<Self>) {
+        self.volumes_gen += 1;
+        let generation = self.volumes_gen;
+        cx.spawn(async move |weak, cx| {
+            let volumes = cx
+                .background_executor()
+                .spawn(async move { list_volumes() })
+                .await;
+            let _ = weak.update(cx, |this, cx| {
+                if this.volumes_gen != generation {
+                    return;
+                }
+                this.volumes = volumes;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn reload_active_tab_entries(&mut self, cx: &mut Context<Self>) {
+        self.last_reload_at = Instant::now();
         let idx = self.active_tab;
         if self.tabs[idx].search_open && !self.tabs[idx].search_query.trim().is_empty() {
             let q = self.tabs[idx].search_query.clone();
@@ -691,6 +719,11 @@ impl FilesWindow {
         } else {
             self.load_tab_entries(idx, cx);
         }
+    }
+
+    pub fn reload_active_tab(&mut self, cx: &mut Context<Self>) {
+        self.refresh_volumes(cx);
+        self.reload_active_tab_entries(cx);
     }
 
     pub fn sync_dir_watcher(&mut self, cx: &mut Context<Self>) {
@@ -711,7 +744,7 @@ impl FilesWindow {
                         while rx.recv().await.is_ok() {
                             let _ = weak.update(cx, |this, cx| {
                                 if !this.active().search_open && this.modal.is_none() {
-                                    this.reload_active_tab(cx);
+                                    this.reload_active_tab_entries(cx);
                                 }
                             });
                         }
@@ -729,6 +762,7 @@ impl FilesWindow {
         if tab_idx >= self.tabs.len() {
             return;
         }
+        self.last_reload_at = Instant::now();
         if tab_idx == self.active_tab {
             self.sync_dir_watcher(cx);
         }

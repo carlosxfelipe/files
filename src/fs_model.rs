@@ -1,15 +1,17 @@
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use parking_lot::RwLock;
 use sysinfo::Disks;
 use walkdir::WalkDir;
 
-use crate::config::{DateFormat, SortBy, home_dir};
+use crate::config::{DateFormat, SortBy, home_dir, home_dir_ref};
 use crate::i18n::tr;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +29,7 @@ impl PlaceKind {
             PlaceKind::Starred => tr("Starred").to_string(),
             PlaceKind::Trash => tr("Trash").to_string(),
             PlaceKind::Directory(path) => {
-                if path == &home_dir() {
+                if path == home_dir_ref() {
                     return tr("Home").to_string();
                 }
                 path.file_name()
@@ -307,11 +309,11 @@ impl FileEntry {
 
     pub fn adwaita_icon_path(&self) -> &'static str {
         if self.is_dir {
-            let home = home_dir();
+            let home = home_dir_ref();
             if self.path == home {
                 return "adwaita/places/user-home.svg";
             }
-            if self.path.parent() == Some(home.as_path()) {
+            if self.path.parent() == Some(home) {
                 match self.name.as_str() {
                     "Desktop" => return "adwaita/places/user-desktop.svg",
                     "Documents" => return "adwaita/places/folder-documents.svg",
@@ -407,15 +409,33 @@ impl FileEntry {
     }
 }
 
+fn cached_id_name(
+    cache: &'static OnceLock<RwLock<HashMap<u32, String>>>,
+    id: u32,
+    lookup: impl FnOnce(u32) -> Option<String>,
+) -> String {
+    let map = cache.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Some(name) = map.read().get(&id) {
+        return name.clone();
+    }
+    let name = lookup(id).unwrap_or_else(|| id.to_string());
+    let mut guard = map.write();
+    if guard.len() >= 2048 {
+        guard.clear();
+    }
+    guard.insert(id, name.clone());
+    name
+}
+
 fn format_owner_group(meta: &fs::Metadata) -> (String, String) {
     use std::ffi::CStr;
     use std::os::unix::fs::MetadataExt;
 
-    let uid = meta.uid();
-    let gid = meta.gid();
-    let mut buf = [0i8; 1024];
+    static UID_CACHE: OnceLock<RwLock<HashMap<u32, String>>> = OnceLock::new();
+    static GID_CACHE: OnceLock<RwLock<HashMap<u32, String>>> = OnceLock::new();
 
-    let owner = {
+    let owner = cached_id_name(&UID_CACHE, meta.uid(), |uid| {
+        let mut buf = [0i8; 1024];
         let mut pwd = std::mem::MaybeUninit::<libc::passwd>::uninit();
         let mut res = std::ptr::null_mut();
         let rc = unsafe {
@@ -423,19 +443,18 @@ fn format_owner_group(meta: &fs::Metadata) -> (String, String) {
         };
         if rc == 0 && !res.is_null() {
             let pwd = unsafe { pwd.assume_init() };
-            if !pwd.pw_name.is_null() {
+            (!pwd.pw_name.is_null()).then(|| {
                 unsafe { CStr::from_ptr(pwd.pw_name) }
                     .to_string_lossy()
                     .into_owned()
-            } else {
-                uid.to_string()
-            }
+            })
         } else {
-            uid.to_string()
+            None
         }
-    };
+    });
 
-    let group = {
+    let group = cached_id_name(&GID_CACHE, meta.gid(), |gid| {
+        let mut buf = [0i8; 1024];
         let mut grp = std::mem::MaybeUninit::<libc::group>::uninit();
         let mut res = std::ptr::null_mut();
         let rc = unsafe {
@@ -443,17 +462,15 @@ fn format_owner_group(meta: &fs::Metadata) -> (String, String) {
         };
         if rc == 0 && !res.is_null() {
             let grp = unsafe { grp.assume_init() };
-            if !grp.gr_name.is_null() {
+            (!grp.gr_name.is_null()).then(|| {
                 unsafe { CStr::from_ptr(grp.gr_name) }
                     .to_string_lossy()
                     .into_owned()
-            } else {
-                gid.to_string()
-            }
+            })
         } else {
-            gid.to_string()
+            None
         }
-    };
+    });
 
     (owner, group)
 }
