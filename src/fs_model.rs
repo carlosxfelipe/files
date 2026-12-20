@@ -870,17 +870,410 @@ pub fn format_timestamp(time: Option<SystemTime>, format: DateFormat) -> String 
 #[derive(Debug, Clone)]
 pub struct VolumeInfo {
     pub name: String,
-    pub mount_point: PathBuf,
+    pub mount_point: Option<PathBuf>,
+    pub device: Option<String>,
     pub total_bytes: u64,
     pub available_bytes: u64,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_gio_mount_list(text: &str, mounted_devices: &HashSet<String>) -> Vec<VolumeInfo> {
+    let mut out = Vec::new();
+    let mut in_volume = false;
+    let mut vol_indent: usize = 0;
+    let mut name = String::new();
+    let mut device: Option<String> = None;
+    let mut can_mount = false;
+    let mut has_mount = false;
+
+    let flush = |in_volume: &mut bool,
+                 name: &mut String,
+                 device: &mut Option<String>,
+                 can_mount: &mut bool,
+                 has_mount: &mut bool,
+                 out: &mut Vec<VolumeInfo>| {
+        if *in_volume
+            && *can_mount
+            && !*has_mount
+            && let Some(dev) = device.take()
+            && !mounted_devices.contains(&dev)
+        {
+            let label = if name.trim().is_empty() {
+                dev.clone()
+            } else {
+                name.trim().to_string()
+            };
+            out.push(VolumeInfo {
+                name: label,
+                mount_point: None,
+                device: Some(dev),
+                total_bytes: 0,
+                available_bytes: 0,
+            });
+        }
+        *in_volume = false;
+        name.clear();
+        *device = None;
+        *can_mount = false;
+        *has_mount = false;
+    };
+
+    for line in text.lines() {
+        let indent = line.len() - line.trim_start().len();
+        let trimmed = line.trim();
+
+        if trimmed.starts_with("Drive(") {
+            flush(
+                &mut in_volume,
+                &mut name,
+                &mut device,
+                &mut can_mount,
+                &mut has_mount,
+                &mut out,
+            );
+            continue;
+        }
+        if trimmed.starts_with("Volume(") {
+            flush(
+                &mut in_volume,
+                &mut name,
+                &mut device,
+                &mut can_mount,
+                &mut has_mount,
+                &mut out,
+            );
+            in_volume = true;
+            vol_indent = indent;
+            if let Some((_, rest)) = trimmed.split_once("):") {
+                name = rest.trim().to_string();
+            }
+            continue;
+        }
+        if !in_volume {
+            continue;
+        }
+        if indent <= vol_indent {
+            flush(
+                &mut in_volume,
+                &mut name,
+                &mut device,
+                &mut can_mount,
+                &mut has_mount,
+                &mut out,
+            );
+            continue;
+        }
+        if trimmed.starts_with("Mount(") {
+            has_mount = true;
+        } else if let Some(rest) = trimmed.strip_prefix("unix-device:") {
+            let dev = rest.trim().trim_matches('\'').trim_matches('"').to_string();
+            if !dev.is_empty() {
+                device = Some(dev);
+            }
+        } else if trimmed == "can_mount=1" {
+            can_mount = true;
+        }
+    }
+
+    flush(
+        &mut in_volume,
+        &mut name,
+        &mut device,
+        &mut can_mount,
+        &mut has_mount,
+        &mut out,
+    );
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn linux_mounted_devices() -> HashSet<String> {
+    let mut set = HashSet::new();
+    if let Ok(content) = fs::read_to_string("/proc/mounts") {
+        for line in content.lines() {
+            if let Some(dev) = line.split_whitespace().next()
+                && dev.starts_with("/dev/")
+            {
+                set.insert(dev.to_string());
+                if let Ok(canon) = fs::canonicalize(dev) {
+                    set.insert(canon.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    set
+}
+
+#[cfg(target_os = "linux")]
+fn linux_unmounted_volumes(mounted_devices: &HashSet<String>) -> Vec<VolumeInfo> {
+    if let Ok(out) = std::process::Command::new("gio")
+        .args(["mount", "-li"])
+        .output()
+        && out.status.success()
+    {
+        let text = String::from_utf8_lossy(&out.stdout);
+        return parse_gio_mount_list(&text, mounted_devices);
+    }
+
+    // Fallback when `gio` (GVfs) is not installed: query `lsblk`.
+    let Ok(out) = std::process::Command::new("lsblk")
+        .args(["-J", "-b", "-o", "PATH,LABEL,FSTYPE,SIZE,MOUNTPOINT,TYPE"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+        return Vec::new();
+    };
+
+    fn collect(
+        node: &serde_json::Value,
+        mounted_devices: &HashSet<String>,
+        out: &mut Vec<VolumeInfo>,
+    ) {
+        if let Some(children) = node.get("children").and_then(|c| c.as_array()) {
+            for child in children {
+                collect(child, mounted_devices, out);
+            }
+        }
+        let kind = node.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let mp = node
+            .get("mountpoint")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty());
+        let fstype = node.get("fstype").and_then(|v| v.as_str()).unwrap_or("");
+        let path = node.get("path").and_then(|v| v.as_str()).unwrap_or("");
+        let size = node.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+
+        let is_user_fs = matches!(
+            fstype,
+            "ext4"
+                | "ext3"
+                | "ext2"
+                | "btrfs"
+                | "xfs"
+                | "ntfs"
+                | "ntfs3"
+                | "vfat"
+                | "exfat"
+                | "f2fs"
+                | "hfsplus"
+                | "apfs"
+                | "zfs"
+        );
+        if kind == "part"
+            && mp.is_none()
+            && is_user_fs
+            && !path.is_empty()
+            && !mounted_devices.contains(path)
+            && size >= 64 * 1024 * 1024
+        {
+            let label = node
+                .get("label")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| format!("{} {}", format_size(size), tr("Volume")));
+            out.push(VolumeInfo {
+                name: label,
+                mount_point: None,
+                device: Some(path.to_string()),
+                total_bytes: size,
+                available_bytes: 0,
+            });
+        }
+    }
+
+    let mut out = Vec::new();
+    if let Some(devs) = json.get("blockdevices").and_then(|v| v.as_array()) {
+        for dev in devs {
+            collect(dev, mounted_devices, &mut out);
+        }
+    }
+    out
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_diskutil_plist_unmounted(xml: &str, mounted_devices: &HashSet<String>) -> Vec<VolumeInfo> {
+    fn extract_tag<'a>(line: &'a str, tag: &str) -> Option<&'a str> {
+        let open = format!("<{tag}>");
+        let close = format!("</{tag}>");
+        let start = line.find(&open)? + open.len();
+        let end = line[start..].find(&close)? + start;
+        Some(&line[start..end])
+    }
+
+    #[derive(Default)]
+    struct DictFrame {
+        device_id: Option<String>,
+        volume_name: Option<String>,
+        content: Option<String>,
+        mount_point: Option<String>,
+        size: u64,
+        has_nested_volumes: bool,
+        last_key: Option<String>,
+    }
+
+    let mut stack: Vec<DictFrame> = Vec::new();
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+
+    for raw_line in xml.lines() {
+        let line = raw_line.trim();
+        if line == "<dict>" {
+            if let Some(parent) = stack.last_mut()
+                && matches!(
+                    parent.last_key.as_deref(),
+                    Some("Partitions" | "APFSVolumes" | "APFSSnapshots")
+                )
+            {
+                parent.has_nested_volumes = true;
+            }
+            stack.push(DictFrame::default());
+            continue;
+        }
+        if line == "</dict>" {
+            if let Some(frame) = stack.pop()
+                && !frame.has_nested_volumes
+                && frame.mount_point.is_none()
+                && let Some(dev_id) = frame.device_id
+            {
+                let dev_path = format!("/dev/{dev_id}");
+                if mounted_devices.contains(&dev_path) || !seen.insert(dev_path.clone()) {
+                    continue;
+                }
+                let content = frame.content.as_deref().unwrap_or("");
+                let vol_name = frame
+                    .volume_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+
+                let hidden_content = matches!(
+                    content,
+                    "" | "EFI"
+                        | "Apple_Boot"
+                        | "Apple_APFS_ISC"
+                        | "Apple_APFS_Recovery"
+                        | "Apple_KernelCoreDump"
+                        | "GUID_partition_scheme"
+                        | "FDisk_partition_scheme"
+                        | "Apple_partition_map"
+                        | "Microsoft Reserved"
+                        | "Windows Recovery Environment"
+                );
+                let hidden_vol_name = matches!(
+                    vol_name,
+                    Some(
+                        "Preboot"
+                            | "Recovery"
+                            | "VM"
+                            | "Update"
+                            | "xART"
+                            | "iSCPreboot"
+                            | "Hardware"
+                            | "EFI"
+                    )
+                );
+                let is_user_fs = matches!(
+                    content,
+                    "Apple_APFS"
+                        | "Apple_HFS"
+                        | "Microsoft Basic Data"
+                        | "Windows_NTFS"
+                        | "DOS_FAT_32"
+                        | "DOS_FAT_16"
+                        | "ExFAT"
+                        | "Linux Filesystem"
+                );
+
+                // Skip raw APFS containers (no VolumeName) and system partitions.
+                let valid = if content == "Apple_APFS" {
+                    vol_name.is_some() && !hidden_vol_name
+                } else {
+                    !hidden_content && !hidden_vol_name && (vol_name.is_some() || is_user_fs)
+                };
+
+                if valid {
+                    let display = vol_name
+                        .map(ToOwned::to_owned)
+                        .unwrap_or_else(|| {
+                            if frame.size > 0 {
+                                format!("{} ({})", format_size(frame.size), dev_id)
+                            } else {
+                                dev_id.clone()
+                            }
+                        });
+                    out.push(VolumeInfo {
+                        name: display,
+                        mount_point: None,
+                        device: Some(dev_path),
+                        total_bytes: frame.size,
+                        available_bytes: 0,
+                    });
+                }
+            }
+            continue;
+        }
+
+        let Some(frame) = stack.last_mut() else {
+            continue;
+        };
+        if let Some(key) = extract_tag(line, "key") {
+            frame.last_key = Some(key.to_string());
+        } else if let Some(val) = extract_tag(line, "string") {
+            match frame.last_key.as_deref() {
+                Some("DeviceIdentifier") => frame.device_id = Some(val.to_string()),
+                Some("VolumeName") => frame.volume_name = Some(val.to_string()),
+                Some("Content") => frame.content = Some(val.to_string()),
+                Some("MountPoint") if !val.is_empty() => frame.mount_point = Some(val.to_string()),
+                _ => {}
+            }
+        } else if let Some(val) = extract_tag(line, "integer")
+            && frame.last_key.as_deref() == Some("Size")
+            && let Ok(n) = val.parse::<u64>()
+        {
+            frame.size = n;
+        }
+    }
+
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn macos_unmounted_volumes(mounted_devices: &HashSet<String>) -> Vec<VolumeInfo> {
+    let Ok(out) = std::process::Command::new("diskutil")
+        .args(["list", "-plist"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let xml = String::from_utf8_lossy(&out.stdout);
+    parse_diskutil_plist_unmounted(&xml, mounted_devices)
 }
 
 pub fn list_volumes() -> Vec<VolumeInfo> {
     let disks = Disks::new_with_refreshed_list();
     let mut out = Vec::new();
     let mut seen = HashSet::new();
+    let mut mounted_devices = HashSet::new();
+
+    #[cfg(target_os = "linux")]
+    mounted_devices.extend(linux_mounted_devices());
 
     for disk in disks.list() {
+        let raw_dev = disk.name().to_string_lossy().trim().to_string();
+        if raw_dev.starts_with("/dev/") {
+            mounted_devices.insert(raw_dev.clone());
+        }
+
         let mp = disk.mount_point().to_path_buf();
         if !seen.insert(mp.clone()) {
             continue;
@@ -913,15 +1306,14 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
         if total == 0 {
             continue;
         }
-        let raw_name = disk.name().to_string_lossy().trim().to_string();
         let name = if mp == Path::new("/") {
-            if raw_name.is_empty() || raw_name.starts_with("/dev/") {
+            if raw_dev.is_empty() || raw_dev.starts_with("/dev/") {
                 tr("Computer").to_string()
             } else {
-                raw_name
+                raw_dev.clone()
             }
-        } else if !raw_name.is_empty() && !raw_name.starts_with("/dev/") {
-            raw_name
+        } else if !raw_dev.is_empty() && !raw_dev.starts_with("/dev/") {
+            raw_dev.clone()
         } else {
             mp.file_name()
                 .and_then(|n| n.to_str())
@@ -931,11 +1323,19 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
 
         out.push(VolumeInfo {
             name,
-            mount_point: mp,
+            mount_point: Some(mp),
+            device: raw_dev.starts_with("/dev/").then_some(raw_dev),
             total_bytes: total,
             available_bytes: disk.available_space(),
         });
     }
+
+    #[cfg(target_os = "linux")]
+    out.extend(linux_unmounted_volumes(&mounted_devices));
+
+    #[cfg(target_os = "macos")]
+    out.extend(macos_unmounted_volumes(&mounted_devices));
+
     out
 }
 
@@ -1031,5 +1431,121 @@ mod tests {
         assert!(is_entry_hidden(Path::new("/tmp/foo/Icon\r"), "Icon\r"));
         assert!(is_entry_hidden(Path::new("/tmp/.git"), ".git"));
         assert!(!is_entry_hidden(Path::new("/tmp/Icon.png"), "Icon.png"));
+    }
+
+    #[test]
+    fn parse_gio_mount_list_extracts_unmounted_volumes_only() {
+        let sample = r#"
+Drive(0): TOSHIBA MQ04ABF100
+  Type: GProxyDrive (GProxyVolumeMonitorUDisks2)
+  ids:
+   unix-device: '/dev/sda'
+  Volume(0): Volume de 981 GB
+    Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+    ids:
+     class: 'device'
+     unix-device: '/dev/sda3'
+    can_mount=1
+  Volume(1): Backup USB
+    Type: GProxyVolume (GProxyVolumeMonitorUDisks2)
+    ids:
+     unix-device: '/dev/sdc1'
+    can_mount=1
+    Mount(0): Backup USB -> file:///media/user/Backup%20USB
+      Type: GProxyMount
+"#;
+        let mounted = HashSet::new();
+        let vols = parse_gio_mount_list(sample, &mounted);
+        assert_eq!(vols.len(), 1);
+        assert_eq!(vols[0].name, "Volume de 981 GB");
+        assert_eq!(vols[0].device.as_deref(), Some("/dev/sda3"));
+        assert!(vols[0].mount_point.is_none());
+
+        let mut already_mounted = HashSet::new();
+        already_mounted.insert("/dev/sda3".to_string());
+        assert!(parse_gio_mount_list(sample, &already_mounted).is_empty());
+    }
+
+    #[test]
+    fn parse_diskutil_plist_extracts_unmounted_user_volumes_only() {
+        let sample = r#"
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>AllDisksAndPartitions</key>
+  <array>
+    <dict>
+      <key>DeviceIdentifier</key>
+      <string>disk4</string>
+      <key>Content</key>
+      <string>GUID_partition_scheme</string>
+      <key>Partitions</key>
+      <array>
+        <dict>
+          <key>Content</key>
+          <string>EFI</string>
+          <key>DeviceIdentifier</key>
+          <string>disk4s1</string>
+          <key>Size</key>
+          <integer>209715200</integer>
+        </dict>
+        <dict>
+          <key>Content</key>
+          <string>Microsoft Basic Data</string>
+          <key>DeviceIdentifier</key>
+          <string>disk4s2</string>
+          <key>Size</key>
+          <integer>1000000000000</integer>
+          <key>VolumeName</key>
+          <string>ExternalHDD</string>
+        </dict>
+        <dict>
+          <key>Content</key>
+          <string>Apple_APFS</string>
+          <key>DeviceIdentifier</key>
+          <string>disk4s3</string>
+          <key>MountPoint</key>
+          <string>/Volumes/MountedDisk</string>
+          <key>VolumeName</key>
+          <string>MountedDisk</string>
+        </dict>
+      </array>
+    </dict>
+    <dict>
+      <key>DeviceIdentifier</key>
+      <string>disk3</string>
+      <key>APFSVolumes</key>
+      <array>
+        <dict>
+          <key>Content</key>
+          <string>Apple_APFS</string>
+          <key>DeviceIdentifier</key>
+          <string>disk3s2</string>
+          <key>VolumeName</key>
+          <string>Preboot</string>
+        </dict>
+        <dict>
+          <key>Content</key>
+          <string>Apple_APFS</string>
+          <key>DeviceIdentifier</key>
+          <string>disk3s5</string>
+          <key>Size</key>
+          <integer>500000000000</integer>
+          <key>VolumeName</key>
+          <string>Archive</string>
+        </dict>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>
+"#;
+        let vols = parse_diskutil_plist_unmounted(sample, &HashSet::new());
+        assert_eq!(vols.len(), 2);
+        assert_eq!(vols[0].name, "ExternalHDD");
+        assert_eq!(vols[0].device.as_deref(), Some("/dev/disk4s2"));
+        assert_eq!(vols[0].total_bytes, 1_000_000_000_000);
+        assert_eq!(vols[1].name, "Archive");
+        assert_eq!(vols[1].device.as_deref(), Some("/dev/disk3s5"));
     }
 }

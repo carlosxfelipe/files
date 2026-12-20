@@ -307,6 +307,127 @@ pub fn open_with_default_app(path: &Path) -> Result<()> {
     open::that_detached(path).with_context(|| format!("Failed to open {}", path.display()))
 }
 
+#[cfg(target_os = "linux")]
+fn unescape_proc_mount_path(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let bytes = raw.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\'
+            && i + 3 < bytes.len()
+            && bytes[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b))
+        {
+            if let Ok(oct) = u8::from_str_radix(&raw[i + 1..i + 4], 8) {
+                out.push(oct as char);
+                i += 4;
+                continue;
+            }
+        }
+        let ch = raw[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn find_linux_mount_point_for_device(device: &str) -> Option<PathBuf> {
+    let target_canon = fs::canonicalize(device).ok();
+    let content = fs::read_to_string("/proc/mounts").ok()?;
+    for line in content.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(dev) = parts.next() else { continue };
+        let Some(mp) = parts.next() else { continue };
+        let matches = dev == device
+            || target_canon
+                .as_ref()
+                .is_some_and(|tc| fs::canonicalize(dev).ok().as_ref() == Some(tc));
+        if matches {
+            return Some(PathBuf::from(unescape_proc_mount_path(mp)));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+pub fn mount_volume(device: &str) -> Result<PathBuf> {
+    let out = std::process::Command::new("gio")
+        .args(["mount", "-d", device])
+        .output()
+        .or_else(|_| {
+            std::process::Command::new("udisksctl")
+                .args(["mount", "-b", device])
+                .output()
+        })
+        .with_context(|| format!("Failed to mount {device}"))?;
+
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(anyhow!(if err.is_empty() {
+            format!("Unable to mount {device}")
+        } else {
+            err
+        }));
+    }
+
+    for _ in 0..10 {
+        if let Some(mp) = find_linux_mount_point_for_device(device) {
+            return Ok(mp);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    Err(anyhow!("Mounted {device}, but mount point was not found."))
+}
+
+#[cfg(target_os = "macos")]
+pub fn mount_volume(device: &str) -> Result<PathBuf> {
+    let out = std::process::Command::new("diskutil")
+        .args(["mount", device])
+        .output()
+        .with_context(|| format!("Failed to mount {device}"))?;
+
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(anyhow!(if err.is_empty() {
+            format!("Unable to mount {device}")
+        } else {
+            err
+        }));
+    }
+
+    if let Ok(info) = std::process::Command::new("diskutil")
+        .args(["info", device])
+        .output()
+        && info.status.success()
+    {
+        let text = String::from_utf8_lossy(&info.stdout);
+        for line in text.lines() {
+            if let Some(rest) = line.trim().strip_prefix("Mount Point:") {
+                let mp = rest.trim();
+                if !mp.is_empty() {
+                    return Ok(PathBuf::from(mp));
+                }
+            }
+        }
+    }
+
+    for vol in crate::fs_model::list_volumes() {
+        if vol.device.as_deref() == Some(device)
+            && let Some(mp) = vol.mount_point
+        {
+            return Ok(mp);
+        }
+    }
+
+    Err(anyhow!("Mounted {device}, but mount point was not found."))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn mount_volume(device: &str) -> Result<PathBuf> {
+    Err(anyhow!("Mounting {device} is not supported on this platform."))
+}
+
 #[cfg(target_os = "macos")]
 pub fn open_in_terminal(dir: &Path) -> Result<()> {
     let dir_str = dir.to_string_lossy().into_owned();

@@ -340,7 +340,100 @@ impl FilesWindow {
                                     .child(tr("Locations")),
                             )
                         .children(self.volumes.iter().enumerate().map(|(i, vol)| {
-                            let target = PlaceKind::Directory(vol.mount_point.clone());
+                            let vol_name = vol.name.clone();
+                            let Some(mp) = vol.mount_point.clone() else {
+                                // Unmounted drive / partition: clicking mounts and opens it.
+                                let dev = vol.device.clone().unwrap_or_default();
+                                let dev_click = dev.clone();
+                                let dev_mid = dev.clone();
+                                let dev_ctx = dev;
+                                let size_label = (vol.total_bytes > 0)
+                                    .then(|| format_size(vol.total_bytes));
+
+                                return div()
+                                    .id(("sb-vol-unmounted", i))
+                                    .cursor_pointer()
+                                    .mx_2()
+                                    .px_2p5()
+                                    .py(px(6.0))
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(gpui::transparent_black())
+                                    .hover(|s| s.bg(theme.hover_bg))
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_mouse_down(
+                                        MouseButton::Middle,
+                                        cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if !dev_mid.is_empty() {
+                                                this.mount_volume_action(dev_mid.clone(), true, cx);
+                                            }
+                                        }),
+                                    )
+                                    .on_mouse_down(
+                                        MouseButton::Right,
+                                        cx.listener(
+                                            move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                                cx.stop_propagation();
+                                                this.focus_handle.focus(window, cx);
+                                                if !dev_ctx.is_empty() {
+                                                    this.open_unmounted_volume_menu(
+                                                        event.position,
+                                                        dev_ctx.clone(),
+                                                        window,
+                                                        cx,
+                                                    );
+                                                }
+                                            },
+                                        ),
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.focus_handle.focus(window, cx);
+                                        if !dev_click.is_empty() {
+                                            this.mount_volume_action(dev_click.clone(), false, cx);
+                                        }
+                                    }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2p5()
+                                            .min_w_0()
+                                            .child(
+                                                svg()
+                                                    .path("icons/drive.svg")
+                                                    .size(px(15.0))
+                                                    .flex_shrink_0()
+                                                    .text_color(theme.text_muted),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(theme.text_secondary)
+                                                    .truncate()
+                                                    .child(vol_name),
+                                            ),
+                                    )
+                                    .when_some(size_label, |d, lbl| {
+                                        d.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .whitespace_nowrap()
+                                                .text_xs()
+                                                .text_color(theme.text_muted)
+                                                .child(lbl),
+                                        )
+                                    })
+                                    .into_any_element();
+                            };
+
+                            let target = PlaceKind::Directory(mp.clone());
                             let selected = active_place == &target;
                             let used = vol.total_bytes.saturating_sub(vol.available_bytes);
                             let ratio = if vol.total_bytes > 0 {
@@ -348,15 +441,13 @@ impl FilesWindow {
                             } else {
                                 0.0
                             };
-                            let vol_name = vol.name.clone();
                             let free_label =
                                 format!("{} {}", format_size(vol.available_bytes), tr("free"));
 
                             let target_mid = target.clone();
                             let target_ctx = target.clone();
-                            let vol_drop_exec = vol.mount_point.clone();
-                            let vol_eject = (vol.mount_point != std::path::Path::new("/"))
-                                .then(|| vol.mount_point.clone());
+                            let vol_drop_exec = mp.clone();
+                            let vol_eject = (mp != std::path::Path::new("/")).then_some(mp);
                             let vol_accent = theme.accent;
 
                             let vol_row = div()
@@ -502,6 +593,7 @@ impl FilesWindow {
                                                 }),
                                         ),
                                 )
+                                .into_any_element()
                         }))
                     }),
             )

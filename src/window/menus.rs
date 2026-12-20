@@ -147,7 +147,7 @@ mod macos_menu {
             "ctx-bg-sel-all" => Some("checkmark.square"),
             "ctx-bg-empty-trash" | "sb-ctx-trash-empty" => Some("trash.slash"),
             "ctx-open" | "sb-ctx-open" => Some("arrow.up.right.square"),
-            "ctx-open-tab" | "sb-ctx-new-tab" | "pb-open-tab" | "mm-new-tab" => {
+            "ctx-open-tab" | "sb-ctx-new-tab" | "sb-ctx-mount-tab" | "pb-open-tab" | "mm-new-tab" => {
                 Some("plus.square.on.square")
             }
             "ctx-open-win" | "sb-ctx-new-win" | "pb-open-win" | "mm-new-win" => {
@@ -169,6 +169,7 @@ mod macos_menu {
                 Some("info.circle")
             }
             "sb-ctx-eject" => Some("eject"),
+            "sb-ctx-mount" => Some("externaldrive.badge.plus"),
             "mm-prefs" | "sb-ctx-recent-prefs" | "sb-ctx-trash-prefs" => Some("gearshape"),
             "mm-shortcuts" => Some("keyboard"),
             "mm-help" => Some("questionmark.circle"),
@@ -1723,6 +1724,77 @@ impl FilesWindow {
         }
 
         items
+    }
+
+    pub(super) fn open_unmounted_volume_menu(
+        &mut self,
+        position: Point<Pixels>,
+        device: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dev_open = device.clone();
+        let dev_tab = device;
+        let items = vec![
+            MenuSpecItem::action(
+                "sb-ctx-mount",
+                tr("Mount"),
+                "",
+                "",
+                false,
+                false,
+                None,
+                true,
+                false,
+                move |this, _, cx| this.mount_volume_action(dev_open.clone(), false, cx),
+            ),
+            MenuSpecItem::action(
+                "sb-ctx-mount-tab",
+                tr("Open in New Tab"),
+                "",
+                "",
+                false,
+                false,
+                None,
+                true,
+                false,
+                move |this, _, cx| this.mount_volume_action(dev_tab.clone(), true, cx),
+            ),
+        ];
+        show_menu(position, false, items, self, window, cx);
+    }
+
+    pub(super) fn mount_volume_action(
+        &mut self,
+        device: String,
+        open_in_new_tab: bool,
+        cx: &mut Context<Self>,
+    ) {
+        cx.spawn(async move |weak, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::fs_ops::mount_volume(&device) })
+                .await;
+
+            let _ = weak.update(cx, |this, cx| {
+                this.volumes = crate::fs_model::list_volumes();
+                match result {
+                    Ok(mp) => {
+                        let place = PlaceKind::Directory(mp);
+                        if open_in_new_tab {
+                            this.open_new_tab(place, cx);
+                        } else {
+                            this.navigate_to(place, cx);
+                        }
+                    }
+                    Err(err) => {
+                        this.show_toast(err.to_string(), true, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn eject_volume(&mut self, vol_path: PathBuf, cx: &mut Context<Self>) {
