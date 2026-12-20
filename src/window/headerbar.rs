@@ -14,6 +14,24 @@ use super::{FilesWindow, with_folder_drop};
 use super::dialogs::{ConfirmKind, ModalDialog};
 
 impl FilesWindow {
+    pub(super) fn client_corner_radii(&self, window: &Window) -> gpui::Corners<gpui::Pixels> {
+        let zero = px(0.0);
+        match window.window_decorations() {
+            Decorations::Client { tiling }
+                if !window.is_fullscreen() && !window.is_maximized() =>
+            {
+                let r = px(12.0);
+                gpui::Corners {
+                    top_left: if !tiling.top && !tiling.left { r } else { zero },
+                    top_right: if !tiling.top && !tiling.right { r } else { zero },
+                    bottom_left: if !tiling.bottom && !tiling.left { r } else { zero },
+                    bottom_right: if !tiling.bottom && !tiling.right { r } else { zero },
+                }
+            }
+            _ => gpui::Corners::all(zero),
+        }
+    }
+
     fn render_window_control_buttons(
         &self,
         buttons: &[Option<WindowButton>],
@@ -35,6 +53,7 @@ impl FilesWindow {
                 .items_center()
                 .justify_center()
                 .hover(|s| s.bg(theme.hover_bg))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(svg().path(icon_path).size(px(14.0)).text_color(theme.text))
         };
         let mut out = Vec::new();
@@ -132,6 +151,42 @@ impl FilesWindow {
                     .into_any_element(),
             );
         }
+        if !tiling.top && !tiling.left {
+            handles.push(
+                make_handle("win-resize-tl", ResizeEdge::TopLeft, CursorStyle::ResizeUpLeftDownRight)
+                    .top_0()
+                    .left_0()
+                    .size(corner_size)
+                    .into_any_element(),
+            );
+        }
+        if !tiling.top && !tiling.right {
+            handles.push(
+                make_handle("win-resize-tr", ResizeEdge::TopRight, CursorStyle::ResizeUpRightDownLeft)
+                    .top_0()
+                    .right_0()
+                    .size(corner_size)
+                    .into_any_element(),
+            );
+        }
+        if !tiling.bottom && !tiling.left {
+            handles.push(
+                make_handle("win-resize-bl", ResizeEdge::BottomLeft, CursorStyle::ResizeUpRightDownLeft)
+                    .bottom_0()
+                    .left_0()
+                    .size(corner_size)
+                    .into_any_element(),
+            );
+        }
+        if !tiling.bottom && !tiling.right {
+            handles.push(
+                make_handle("win-resize-br", ResizeEdge::BottomRight, CursorStyle::ResizeUpLeftDownRight)
+                    .bottom_0()
+                    .right_0()
+                    .size(corner_size)
+                    .into_any_element(),
+            );
+        }
         handles
     }
 
@@ -153,11 +208,14 @@ impl FilesWindow {
         } else {
             None
         };
+        #[cfg(target_os = "macos")]
         let mac_left_pad = if !self.sidebar_visible && !window.is_fullscreen() {
             px(78.0)
         } else {
             px(10.0)
         };
+        #[cfg(not(target_os = "macos"))]
+        let mac_left_pad = px(10.0);
 
         let hdr_btn_size = px(32.0);
         let hdr_icon_size = px(20.0);
@@ -197,12 +255,21 @@ impl FilesWindow {
             self.render_pathbar(cx).into_any_element()
         };
 
+        let corners = self.client_corner_radii(window);
+        let hdr_tl = if self.sidebar_visible {
+            px(0.0)
+        } else {
+            corners.top_left
+        };
+
         let mut bar = div()
             .id("headerbar")
             .h(px(46.0))
             .pl(mac_left_pad)
             .pr_2p5()
             .bg(theme.headerbar_bg)
+            .rounded_tl(hdr_tl)
+            .rounded_tr(corners.top_right)
             .border_b_1()
             .border_color(theme.border)
             .flex()
@@ -219,7 +286,10 @@ impl FilesWindow {
                 } else {
                     window.start_window_move();
                 }
-            }));
+            }))
+            .on_mouse_down(MouseButton::Right, |event, window, _| {
+                window.show_window_menu(event.position);
+            });
 
         if let Some(ref layout) = button_layout
             && !layout.left.is_empty()
@@ -457,18 +527,24 @@ impl FilesWindow {
             .items_center()
             .gap_1()
             .overflow_hidden()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
-                if event.click_count() >= 2 {
-                    this.location_editing = true;
-                    this.sync_location_input_text(cx);
-                    this.location_input.update(cx, |inp, cx| {
-                        inp.select_all(cx);
-                        inp.focus_handle.focus(window, cx);
-                    });
-                    cx.notify();
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    if event.click_count >= 2 {
+                        this.pathbar_drag_start = None;
+                        this.location_editing = true;
+                        this.sync_location_input_text(cx);
+                        this.location_input.update(cx, |inp, cx| {
+                            inp.select_all(cx);
+                            inp.focus_handle.focus(window, cx);
+                        });
+                        cx.notify();
+                    } else {
+                        this.pathbar_drag_start = Some(event.position);
+                    }
+                }),
+            )
             .children(segments.into_iter().enumerate().map(|(i, (label, target, icon))| {
                 let is_last = i + 1 == seg_count;
                 let drop_dir = match &target {
@@ -502,7 +578,26 @@ impl FilesWindow {
                             .flex()
                             .items_center()
                             .gap_1p5()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    if is_last {
+                                        if event.click_count >= 2 {
+                                            this.pathbar_drag_start = None;
+                                            this.location_editing = true;
+                                            this.sync_location_input_text(cx);
+                                            this.location_input.update(cx, |inp, cx| {
+                                                inp.select_all(cx);
+                                                inp.focus_handle.focus(window, cx);
+                                            });
+                                            cx.notify();
+                                        } else {
+                                            this.pathbar_drag_start = Some(event.position);
+                                        }
+                                    }
+                                }),
+                            )
                             .on_mouse_down(
                                 MouseButton::Right,
                                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
@@ -517,9 +612,11 @@ impl FilesWindow {
                                     );
                                 }),
                             )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.navigate_to(target.clone(), cx);
-                            }))
+                            .when(!is_last, |d| {
+                                d.on_click(cx.listener(move |this, _, _, cx| {
+                                    this.navigate_to(target.clone(), cx);
+                                }))
+                            })
                             .when_some(drop_dir, |d, dir| {
                                 with_folder_drop(
                                     d,
@@ -755,7 +852,17 @@ impl FilesWindow {
             )
     }
 
-    pub(super) fn render_status_bar(&self, _cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_status_bar(
+        &self,
+        window: &Window,
+        _cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let corners = self.client_corner_radii(window);
+        let sb_bl = if self.sidebar_visible {
+            px(0.0)
+        } else {
+            corners.bottom_left
+        };
         let theme = &self.theme;
         let tab = self.active();
         let total = tab.visible_entries.len();
@@ -794,6 +901,8 @@ impl FilesWindow {
             .w_full()
             .px_3()
             .bg(theme.headerbar_bg)
+            .rounded_bl(sb_bl)
+            .rounded_br(corners.bottom_right)
             .border_t_1()
             .border_color(theme.border)
             .flex()

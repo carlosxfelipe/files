@@ -92,6 +92,7 @@ impl MenuSpecItem {
     }
 }
 
+#[cfg(target_os = "macos")]
 mod macos_menu {
     use std::cell::Cell;
     use std::sync::OnceLock;
@@ -332,7 +333,281 @@ mod macos_menu {
     }
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(super) struct PopupMenuState {
+    position: Point<Pixels>,
+    align_right: bool,
+    items: Vec<MenuSpecItem>,
+}
+
+#[cfg(not(target_os = "macos"))]
+fn format_linux_shortcut(raw: &str) -> String {
+    if raw.is_empty() {
+        return String::new();
+    }
+    if raw == "⌘⌫" {
+        return "Delete".to_string();
+    }
+    let has_cmd = raw.contains('⌘');
+    let has_shift = raw.contains('⇧');
+    if !has_cmd && !has_shift {
+        return raw.to_string();
+    }
+    let rest: String = raw.chars().filter(|&c| c != '⌘' && c != '⇧').collect();
+    let key = match rest.as_str() {
+        "⌫" => "Backspace",
+        "/" => "?",
+        other => other,
+    };
+    let mut parts = Vec::new();
+    if has_cmd {
+        parts.push("Ctrl");
+    }
+    if has_shift {
+        parts.push("Shift");
+    }
+    if !key.is_empty() {
+        parts.push(key);
+    }
+    parts.join("+")
+}
+
+fn show_menu(
+    position: Point<Pixels>,
+    align_right: bool,
+    items: Vec<MenuSpecItem>,
+    this: &mut FilesWindow,
+    window: &mut Window,
+    cx: &mut Context<FilesWindow>,
+) {
+    #[cfg(target_os = "macos")]
+    macos_menu::show_native_menu(position, align_right, items, this, window, cx);
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        this.popup_menu = Some(PopupMenuState {
+            position,
+            align_right,
+            items,
+        });
+        cx.notify();
+    }
+}
+
 impl FilesWindow {
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn render_popup_menu(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        use gpui::{MouseButton, div, prelude::*, px};
+
+        let menu = self.popup_menu.as_ref()?;
+        let theme = &self.theme;
+        let viewport = window.viewport_size();
+        let vw: f32 = viewport.width / px(1.0);
+        let vh: f32 = viewport.height / px(1.0);
+
+        let menu_w: f32 = 240.0;
+        let est_h: f32 = 12.0
+            + menu
+                .items
+                .iter()
+                .map(|it| match it {
+                    MenuSpecItem::Divider => 9.0,
+                    MenuSpecItem::Header(_) => 24.0,
+                    MenuSpecItem::Action { .. } => 30.0,
+                })
+                .sum::<f32>();
+
+        let raw_x: f32 = menu.position.x / px(1.0);
+        let raw_y: f32 = menu.position.y / px(1.0);
+        let mut x = if menu.align_right {
+            raw_x - menu_w
+        } else {
+            raw_x
+        };
+        let mut y = raw_y;
+        if vw > 0.0 {
+            x = x.clamp(8.0, (vw - menu_w - 8.0).max(8.0));
+        }
+        if vh > 0.0 {
+            y = y.clamp(8.0, (vh - est_h - 8.0).max(8.0));
+        }
+
+        let mut rows: Vec<gpui::AnyElement> = Vec::with_capacity(menu.items.len());
+        for (idx, item) in menu.items.iter().enumerate() {
+            match item {
+                MenuSpecItem::Divider => {
+                    rows.push(
+                        div()
+                            .my_1()
+                            .mx_2()
+                            .h(px(1.0))
+                            .bg(theme.subtle_border)
+                            .into_any_element(),
+                    );
+                }
+                MenuSpecItem::Header(title) => {
+                    rows.push(
+                        div()
+                            .px_3()
+                            .pt_1()
+                            .pb_0p5()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text_muted)
+                            .child(*title)
+                            .into_any_element(),
+                    );
+                }
+                MenuSpecItem::Action {
+                    label,
+                    shortcut,
+                    checked,
+                    radio,
+                    enabled,
+                    danger,
+                    ..
+                } => {
+                    let shortcut_text = format_linux_shortcut(shortcut);
+                    let text_col = if !*enabled {
+                        theme.text_muted.opacity(0.55)
+                    } else if *danger {
+                        theme.danger
+                    } else {
+                        theme.text
+                    };
+                    let marker = match (*checked, *radio) {
+                        (Some(true), true) => "●",
+                        (Some(false), true) => "○",
+                        (Some(true), false) => "✓",
+                        (Some(false), false) => "",
+                        (None, _) => "",
+                    };
+                    let has_any_check = menu.items.iter().any(|m| {
+                        matches!(
+                            m,
+                            MenuSpecItem::Action {
+                                checked: Some(_),
+                                ..
+                            }
+                        )
+                    });
+
+                    let mut row = div()
+                        .id(("linux-popup-item", idx))
+                        .mx_1()
+                        .px_2p5()
+                        .h(px(28.0))
+                        .rounded_md()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(text_col);
+
+                    if *enabled {
+                        let hover_bg = if *danger {
+                            theme.danger.opacity(0.14)
+                        } else {
+                            theme.hover_bg
+                        };
+                        row = row
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(hover_bg))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if let Some(mut state) = this.popup_menu.take()
+                                    && let Some(MenuSpecItem::Action { callback, .. }) =
+                                        state.items.get_mut(idx).map(|slot| {
+                                            std::mem::replace(slot, MenuSpecItem::Divider)
+                                        })
+                                {
+                                    callback(this, window, cx);
+                                    cx.notify();
+                                }
+                            }));
+                    }
+
+                    if has_any_check {
+                        row = row.child(
+                            div()
+                                .w(px(14.0))
+                                .text_xs()
+                                .text_color(if *checked == Some(true) {
+                                    theme.accent
+                                } else {
+                                    theme.text_muted
+                                })
+                                .child(marker),
+                        );
+                    }
+
+                    row = row.child(div().flex_1().truncate().child(*label));
+
+                    if !shortcut_text.is_empty() {
+                        row = row.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.text_muted)
+                                .child(shortcut_text),
+                        );
+                    }
+
+                    rows.push(row.into_any_element());
+                }
+            }
+        }
+
+        let max_h = if vh > 40.0 { vh - 16.0 } else { 600.0 };
+
+        Some(
+            div()
+                .id("linux-popup-backdrop")
+                .absolute()
+                .inset_0()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.popup_menu = None;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, _, _, cx| {
+                        this.popup_menu = None;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .id("linux-popup-card")
+                        .absolute()
+                        .left(px(x))
+                        .top(px(y))
+                        .w(px(menu_w))
+                        .max_h(px(max_h))
+                        .overflow_y_scroll()
+                        .py_1p5()
+                        .rounded_xl()
+                        .bg(theme.elevated_bg)
+                        .border_1()
+                        .border_color(theme.border)
+                        .shadow_xl()
+                        .flex()
+                        .flex_col()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn open_context_menu(
         &mut self,
         position: Point<Pixels>,
@@ -341,7 +616,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_context_menu_items(target_path.as_ref(), cx);
-        macos_menu::show_native_menu(position, false, items, self, window, cx);
+        show_menu(position, false, items, self, window, cx);
     }
 
     pub(super) fn open_sidebar_menu(
@@ -351,7 +626,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_sidebar_menu_items(&menu);
-        macos_menu::show_native_menu(menu.position, false, items, self, window, cx);
+        show_menu(menu.position, false, items, self, window, cx);
     }
 
     pub(super) fn open_pathbar_menu(
@@ -363,7 +638,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_pathbar_menu_items(&place, is_current, cx);
-        macos_menu::show_native_menu(position, false, items, self, window, cx);
+        show_menu(position, false, items, self, window, cx);
     }
 
     /// Pathbar context menu (`nautilus-pathbar-context-menu.ui`).
@@ -486,7 +761,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_sort_menu_items(cx);
-        macos_menu::show_native_menu(position, true, items, self, window, cx);
+        show_menu(position, true, items, self, window, cx);
     }
 
     pub(super) fn open_main_menu(
@@ -496,7 +771,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let items = self.build_main_menu_items(cx);
-        macos_menu::show_native_menu(position, true, items, self, window, cx);
+        show_menu(position, true, items, self, window, cx);
     }
 
     /// View options menu (`nautilus-view-controls.blp` + `nautilus-toolbar-view-menu.ui`).
@@ -1451,10 +1726,28 @@ impl FilesWindow {
     }
 
     pub(super) fn eject_volume(&mut self, vol_path: PathBuf, cx: &mut Context<Self>) {
+        #[cfg(target_os = "macos")]
         let res = std::process::Command::new("diskutil")
             .arg("eject")
             .arg(&vol_path)
             .output();
+
+        #[cfg(target_os = "linux")]
+        let res = std::process::Command::new("gio")
+            .args(["mount", "-u"])
+            .arg(&vol_path)
+            .output()
+            .or_else(|_| {
+                std::process::Command::new("umount")
+                    .arg(&vol_path)
+                    .output()
+            });
+
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let res: std::io::Result<std::process::Output> = Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Eject is not supported on this platform",
+        ));
 
         match res {
             Ok(out) if out.status.success() => {

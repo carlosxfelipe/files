@@ -62,7 +62,18 @@ pub const HELP_REPO_URL: &str = "https://github.com/carlosxfelipe/files";
 
 pub const APP_ID: &str = "org.gnome.Files";
 
-fn base_window_options() -> WindowOptions {
+pub fn is_secondary_modifier(modifiers: &gpui::Modifiers) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        modifiers.platform
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        modifiers.control
+    }
+}
+
+pub fn base_window_options() -> WindowOptions {
     WindowOptions {
         app_id: Some(APP_ID.into()),
         ..Default::default()
@@ -157,9 +168,9 @@ pub fn refresh_all_windows_theme(cx: &mut App) {
                 win.on_settings_updated(cx);
             });
         }
-        crate::preferences::sync_preferences_window(&cx.global::<AppState>().settings);
-        crate::help::sync_help_window_appearance(cx.global::<AppState>().settings.color_scheme);
-        crate::visible_columns::sync_visible_columns_window(&cx.global::<AppState>().settings);
+        crate::preferences::sync_preferences_window(cx);
+        crate::help::sync_help_window_appearance(cx);
+        crate::visible_columns::sync_visible_columns_window(cx);
         if let Some(shortcuts) = shortcuts {
             let _ = shortcuts.update(cx, |_, _, cx| {
                 cx.notify();
@@ -233,10 +244,20 @@ pub fn files_window_options(cx: &App) -> WindowOptions {
         titlebar: Some(gpui::TitlebarOptions {
             title: None,
             appears_transparent: true,
+            #[cfg(target_os = "macos")]
             traffic_light_position: Some(gpui::point(px(14.0), px(16.0))),
+            #[cfg(not(target_os = "macos"))]
+            traffic_light_position: None,
         }),
         app_owns_titlebar_drag: true,
+        #[cfg(target_os = "linux")]
+        window_decorations: Some(gpui::WindowDecorations::Client),
+        #[cfg(target_os = "macos")]
         window_background: gpui::WindowBackgroundAppearance::Blurred,
+        #[cfg(target_os = "linux")]
+        window_background: gpui::WindowBackgroundAppearance::Transparent,
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        window_background: gpui::WindowBackgroundAppearance::Opaque,
         ..base_window_options()
     }
 }
@@ -249,32 +270,40 @@ pub fn spawn_new_window(initial_place: PlaceKind, select_path: Option<PathBuf>, 
         cx.new(|cx| FilesWindow::new(win_id, initial_place, select_path, window, cx))
     });
     cx.spawn(async move |cx| {
-        if let Ok(handle) = task.await {
-            let _ = cx.update(|cx| {
-                if let Ok(entity) = handle.update(cx, |_, _, cx| cx.entity().downgrade()) {
-                    let state = cx.global_mut::<AppState>();
-                    state.prune_windows();
-                    state.windows.push(entity);
-                }
-            });
+        match task.await {
+            Ok(handle) => {
+                let _ = cx.update(|cx| {
+                    if let Ok(entity) = handle.update(cx, |_, _, cx| cx.entity().downgrade()) {
+                        let state = cx.global_mut::<AppState>();
+                        state.prune_windows();
+                        state.windows.push(entity);
+                    }
+                });
+            }
+            Err(err) => {
+                eprintln!("files: failed to open window: {err:#}");
+            }
         }
     })
     .detach();
 }
 
 pub fn activate_and_deminiaturize(window: &mut gpui::Window) {
-    use objc2_app_kit::NSView;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    if let Ok(handle) = window.window_handle()
-        && let RawWindowHandle::AppKit(appkit) = handle.as_raw()
+    #[cfg(target_os = "macos")]
     {
-        // SAFETY: GPUI's AppKitWindowHandle.ns_view points to a valid NSView on the main thread.
-        let ns_view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
-        if let Some(ns_window) = ns_view.window()
-            && ns_window.isMiniaturized()
+        use objc2_app_kit::NSView;
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+        if let Ok(handle) = window.window_handle()
+            && let RawWindowHandle::AppKit(appkit) = handle.as_raw()
         {
-            ns_window.deminiaturize(None);
+            // SAFETY: GPUI's AppKitWindowHandle.ns_view points to a valid NSView on the main thread.
+            let ns_view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+            if let Some(ns_window) = ns_view.window()
+                && ns_window.isMiniaturized()
+            {
+                ns_window.deminiaturize(None);
+            }
         }
     }
     window.activate_window();
@@ -378,6 +407,7 @@ pub fn open_properties_window(
             window_min_size: Some(size(px(380.0), px(480.0))),
             kind: WindowKind::Normal,
             is_resizable: false,
+            #[cfg(target_os = "macos")]
             titlebar: Some(gpui::TitlebarOptions {
                 title: None,
                 appears_transparent: true,
@@ -420,6 +450,7 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-pageup", PrevTab, Some("FilesWindow")),
     ];
 
+    #[cfg(target_os = "macos")]
     bindings.extend([
         KeyBinding::new("cmd-t", NewTab, Some("FilesWindow")),
         KeyBinding::new("cmd-n", NewWindow, None),
@@ -454,6 +485,40 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("cmd-,", OpenPreferences, None),
         KeyBinding::new("cmd-/", OpenShortcuts, None),
         KeyBinding::new("cmd-q", QuitApp, None),
+    ]);
+
+    #[cfg(not(target_os = "macos"))]
+    bindings.extend([
+        KeyBinding::new("ctrl-t", NewTab, Some("FilesWindow")),
+        KeyBinding::new("ctrl-n", NewWindow, None),
+        KeyBinding::new("ctrl-w", CloseTab, Some("FilesWindow")),
+        KeyBinding::new("ctrl-l", FocusLocation, Some("FilesWindow")),
+        KeyBinding::new("ctrl-f", ToggleSearch, Some("FilesWindow")),
+        KeyBinding::new("ctrl-r", Reload, Some("FilesWindow")),
+        KeyBinding::new("ctrl-1", ViewGrid, Some("FilesWindow")),
+        KeyBinding::new("ctrl-2", ViewList, Some("FilesWindow")),
+        KeyBinding::new("ctrl-h", ToggleHidden, Some("FilesWindow")),
+        KeyBinding::new("ctrl-=", ZoomIn, Some("FilesWindow")),
+        KeyBinding::new("ctrl-+", ZoomIn, Some("FilesWindow")),
+        KeyBinding::new("ctrl--", ZoomOut, Some("FilesWindow")),
+        KeyBinding::new("ctrl-0", ZoomReset, Some("FilesWindow")),
+        KeyBinding::new("ctrl-shift-n", NewFolder, Some("FilesWindow")),
+        KeyBinding::new("ctrl-c", CopySelected, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("ctrl-x", CutSelected, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("ctrl-v", PasteClipboard, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("ctrl-d", DuplicateSelected, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("ctrl-z", UndoAction, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("ctrl-shift-z", RedoAction, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("ctrl-y", RedoAction, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("ctrl-a", SelectAllItems, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("delete", TrashSelected, Some("FilesWindow && !TextInput")),
+        KeyBinding::new("ctrl-i", ShowProperties, Some("FilesWindow")),
+        KeyBinding::new("alt-enter", ShowProperties, Some("FilesWindow")),
+        KeyBinding::new("alt-home", GoHome, Some("FilesWindow")),
+        KeyBinding::new("ctrl-,", OpenPreferences, None),
+        KeyBinding::new("ctrl-/", OpenShortcuts, None),
+        KeyBinding::new("ctrl-?", OpenShortcuts, None),
+        KeyBinding::new("ctrl-q", QuitApp, None),
     ]);
 
     cx.bind_keys(bindings);

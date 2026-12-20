@@ -291,6 +291,7 @@ pub struct FilesWindow {
     pub toast: Option<ToastState>,
     pub toast_gen: u64,
     pub last_click: Option<(PathBuf, Instant)>,
+    pub pathbar_drag_start: Option<Point<Pixels>>,
     pub pending_select_path: Option<PathBuf>,
     pub rubber_band: Option<RubberBandState>,
     pub suppress_rubber_band: bool,
@@ -302,6 +303,8 @@ pub struct FilesWindow {
     pub video_thumbs: HashMap<VideoThumbKey, Option<PathBuf>>,
     pub video_thumbs_pending: HashSet<VideoThumbKey>,
     pub quicklook_tx: async_channel::Sender<isize>,
+    #[cfg(not(target_os = "macos"))]
+    popup_menu: Option<menus::PopupMenuState>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -499,6 +502,7 @@ impl FilesWindow {
             toast: None,
             toast_gen: 0,
             last_click: None,
+            pathbar_drag_start: None,
             pending_select_path: select_path,
             rubber_band: None,
             suppress_rubber_band: false,
@@ -510,6 +514,8 @@ impl FilesWindow {
             video_thumbs: HashMap::new(),
             video_thumbs_pending: HashSet::new(),
             quicklook_tx,
+            #[cfg(not(target_os = "macos"))]
+            popup_menu: None,
         };
 
         win.sync_location_input_text(cx);
@@ -944,7 +950,10 @@ impl FilesWindow {
                 let _ = open_with_default_app(&expanded);
                 None
             } else {
+                #[cfg(target_os = "macos")]
                 show_native_alert_sheet(window, tr("Location not found"), trimmed);
+                #[cfg(not(target_os = "macos"))]
+                self.show_toast(format!("{}: {}", tr("Location not found"), trimmed), true, cx);
                 None
             }
         };
@@ -1103,7 +1112,7 @@ impl FilesWindow {
             return;
         };
 
-        let secondary = event.modifiers.platform;
+        let secondary = crate::app_state::is_secondary_modifier(&event.modifiers);
 
         if event.modifiers.shift {
             self.active_mut().select_range(idx);
@@ -1114,7 +1123,7 @@ impl FilesWindow {
         } else {
             self.active_mut().focused_index = Some(idx);
         }
-        self.sync_quicklook_if_visible();
+        self.sync_quicklook_if_visible(cx);
         cx.notify();
     }
 
@@ -1130,7 +1139,7 @@ impl FilesWindow {
             return;
         };
 
-        let secondary = event.modifiers().platform;
+        let secondary = crate::app_state::is_secondary_modifier(&event.modifiers());
         if event.modifiers().shift || secondary {
             return;
         }
@@ -1194,14 +1203,14 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         let scheme = cx.global::<AppState>().settings.color_scheme;
-        crate::progress::begin_transfer_progress(scheme);
+        crate::progress::begin_transfer_progress(scheme, cx);
         let (tx, rx) = async_channel::unbounded::<crate::fs_ops::TransferProgress>();
 
         cx.spawn(async move |_, cx| {
             while let Ok(p) = rx.recv().await {
                 let _ = cx.update(|cx| {
                     let s = cx.global::<AppState>().settings.color_scheme;
-                    crate::progress::update_transfer_progress(&p, s);
+                    crate::progress::update_transfer_progress(&p, s, cx);
                 });
             }
         })
@@ -1219,7 +1228,7 @@ impl FilesWindow {
                 .await;
 
             let _ = weak.update(cx, |this, cx| {
-                crate::progress::finish_transfer_progress();
+                crate::progress::finish_transfer_progress(cx);
                 match outcome {
                 Ok((batch, TransferStep::Completed)) => {
                     if batch.clear_clipboard_on_finish {
@@ -1371,7 +1380,7 @@ impl FilesWindow {
         }
         self.focus_handle.focus(window, cx);
 
-        let secondary = event.modifiers.platform;
+        let secondary = crate::app_state::is_secondary_modifier(&event.modifiers);
         let additive = event.modifiers.shift || secondary;
         let base_selection = if additive {
             self.active().selected_paths.clone()
@@ -1438,7 +1447,7 @@ impl FilesWindow {
 
     pub fn finish_rubber_band(&mut self, cx: &mut Context<Self>) {
         if self.rubber_band.take().is_some() {
-            self.sync_quicklook_if_visible();
+            self.sync_quicklook_if_visible(cx);
             cx.notify();
         }
     }
@@ -2108,7 +2117,7 @@ impl FilesWindow {
         }
     }
 
-    fn sync_quicklook_if_visible(&self) {
+    fn sync_quicklook_if_visible(&self, cx: &mut App) {
         if crate::quicklook::is_visible() {
             let paths: Vec<PathBuf> = self
                 .active()
@@ -2116,7 +2125,7 @@ impl FilesWindow {
                 .into_iter()
                 .map(|e| e.path)
                 .collect();
-            crate::quicklook::update_if_visible(&paths, Some(&self.quicklook_tx));
+            crate::quicklook::update_if_visible(&paths, Some(&self.quicklook_tx), cx);
         }
     }
 
@@ -2129,7 +2138,7 @@ impl FilesWindow {
         let next = ((cur as isize + delta).rem_euclid(len as isize)) as usize;
         self.active_mut().select_single(next);
         self.ensure_item_visible(next, cx);
-        self.sync_quicklook_if_visible();
+        self.sync_quicklook_if_visible(cx);
         cx.notify();
     }
 
@@ -2139,6 +2148,15 @@ impl FilesWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(not(target_os = "macos"))]
+        if self.popup_menu.is_some() {
+            if event.keystroke.key == "escape" {
+                self.popup_menu = None;
+                self.focus_handle.focus(window, cx);
+                cx.notify();
+            }
+            return;
+        }
         if self.modal.is_some() {
             if event.keystroke.key == "escape" {
                 self.modal = None;
@@ -2154,7 +2172,7 @@ impl FilesWindow {
             }
             if !self.active().selected_paths.is_empty() {
                 self.active_mut().clear_selection();
-                self.sync_quicklook_if_visible();
+                self.sync_quicklook_if_visible(cx);
                 cx.notify();
                 return;
             }
@@ -2172,7 +2190,7 @@ impl FilesWindow {
                 .map(|e| e.path)
                 .collect();
             if !paths.is_empty() || crate::quicklook::is_visible() {
-                crate::quicklook::toggle(window, &paths, &self.quicklook_tx);
+                crate::quicklook::toggle(window, &paths, &self.quicklook_tx, cx);
                 cx.notify();
                 return;
             }
@@ -2210,7 +2228,7 @@ impl FilesWindow {
                     self.active_mut().select_single(target);
                 }
                 self.ensure_item_visible(target, cx);
-                self.sync_quicklook_if_visible();
+                self.sync_quicklook_if_visible(cx);
                 cx.notify();
             }
         }
@@ -2414,27 +2432,83 @@ impl Render for FilesWindow {
                     this.update_column_resize(event.position.x, cx);
                 } else if this.rubber_band.is_some() {
                     this.update_rubber_band(event.position, cx);
+                } else if let Some(start) = this.pathbar_drag_start {
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        if (event.position.x - start.x).abs() >= px(4.0)
+                            || (event.position.y - start.y).abs() >= px(4.0)
+                        {
+                            this.pathbar_drag_start = None;
+                            window.start_window_move();
+                        }
+                    } else {
+                        this.pathbar_drag_start = None;
+                    }
                 }
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.pathbar_drag_start = None;
                 this.finish_sidebar_resize(cx);
                 this.finish_column_resize(cx);
                 this.finish_rubber_band(cx);
             }))
             .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                this.pathbar_drag_start = None;
                 this.finish_sidebar_resize(cx);
                 this.finish_column_resize(cx);
                 this.finish_rubber_band(cx);
             }));
 
-        if let Decorations::Client { tiling } = decorations {
-            root = root
-                .border_1()
-                .border_color(theme.border)
-                .children(self.render_resize_handles(tiling));
+        let client_tiling = match decorations {
+            Decorations::Client { tiling }
+                if !window.is_fullscreen() && !window.is_maximized() =>
+            {
+                Some(tiling)
+            }
+            _ => None,
+        };
+        let corners = self.client_corner_radii(window);
+
+        #[cfg(target_os = "linux")]
+        {
+            window.set_client_inset(px(0.0));
+            window.set_client_corner_radii(corners);
         }
 
-        root = root
+        let mut content = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .size_full()
+            .flex()
+            .flex_row()
+            .overflow_hidden();
+
+        if let Some(tiling) = client_tiling {
+            content = content
+                .border_color(theme.border)
+                .when(!tiling.top, |d| d.border_t_1())
+                .when(!tiling.bottom, |d| d.border_b_1())
+                .when(!tiling.left, |d| d.border_l_1())
+                .when(!tiling.right, |d| d.border_r_1())
+                .rounded_tl(corners.top_left)
+                .rounded_tr(corners.top_right)
+                .rounded_bl(corners.bottom_left)
+                .rounded_br(corners.bottom_right);
+        }
+
+        let main_tl = if self.sidebar_visible {
+            px(0.0)
+        } else {
+            corners.top_left
+        };
+        let main_bl = if self.sidebar_visible {
+            px(0.0)
+        } else {
+            corners.bottom_left
+        };
+
+        content = content
             .when(self.sidebar_visible, |d| {
                 d.child(self.render_sidebar(window, cx))
             })
@@ -2444,6 +2518,10 @@ impl Render for FilesWindow {
                     .min_w_0()
                     .h_full()
                     .bg(theme.view_bg)
+                    .rounded_tl(main_tl)
+                    .rounded_tr(corners.top_right)
+                    .rounded_bl(main_bl)
+                    .rounded_br(corners.bottom_right)
                     .flex()
                     .flex_col()
                     .child(self.render_headerbar(window, cx))
@@ -2471,20 +2549,31 @@ impl Render for FilesWindow {
                             })
                             .children(self.render_rubber_band()),
                     )
-                    .child(self.render_status_bar(cx)),
+                    .child(self.render_status_bar(window, cx)),
             );
 
         if let Some(toast) = self.toast.clone() {
-            root = root.child(self.render_toast(&toast));
+            content = content.child(self.render_toast(&toast));
         }
         if let Some(modal) = self.modal.clone() {
-            root = root.child(self.render_modal(&modal, cx));
+            content = content.child(self.render_modal(&modal, cx));
+        }
+
+        root = root.child(content);
+
+        if let Some(tiling) = client_tiling {
+            root = root.children(self.render_resize_handles(tiling));
+        }
+        #[cfg(not(target_os = "macos"))]
+        if let Some(menu) = self.render_popup_menu(window, cx) {
+            root = root.child(menu);
         }
 
         root
     }
 }
 
+#[cfg(target_os = "macos")]
 fn show_native_alert_sheet(window: &mut Window, title: &str, message: &str) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSAlert, NSAlertStyle, NSView};

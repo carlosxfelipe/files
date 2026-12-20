@@ -95,12 +95,20 @@ pub fn generate_video_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
 }
 
 fn generate_into_temp(video_path: &Path, tmp_dir: &Path, tmp_out: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
     if let Some(ql_png) = try_qlmanage(video_path, tmp_dir) {
         return Some(ql_png);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = tmp_dir;
+    #[cfg(target_os = "linux")]
+    if let Some(ft_png) = try_ffmpegthumbnailer(video_path, tmp_out) {
+        return Some(ft_png);
     }
     try_ffmpeg(video_path, tmp_out)
 }
 
+#[cfg(target_os = "macos")]
 fn try_qlmanage(video_path: &Path, tmp_dir: &Path) -> Option<PathBuf> {
     let status = Command::new("/usr/bin/qlmanage")
         .arg("-t")
@@ -136,6 +144,27 @@ fn try_qlmanage(video_path: &Path, tmp_dir: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(target_os = "linux")]
+fn try_ffmpegthumbnailer(video_path: &Path, out_png: &Path) -> Option<PathBuf> {
+    let ok = Command::new("ffmpegthumbnailer")
+        .arg("-i")
+        .arg(video_path)
+        .arg("-o")
+        .arg(out_png)
+        .arg("-s")
+        .arg("256")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok && fs::metadata(out_png).is_ok_and(|m| m.len() > 0) {
+        Some(out_png.to_path_buf())
+    } else {
+        None
+    }
 }
 
 fn find_ffmpeg() -> Option<PathBuf> {
@@ -181,6 +210,7 @@ fn try_ffmpeg(video_path: &Path, out_png: &Path) -> Option<PathBuf> {
     None
 }
 
+#[cfg(target_os = "macos")]
 pub fn app_icon_key(entry: &FileEntry) -> Option<VideoThumbKey> {
     if !entry.is_dir
         || !entry
@@ -199,6 +229,12 @@ pub fn app_icon_key(entry: &FileEntry) -> Option<VideoThumbKey> {
     Some((entry.path.clone(), 1, mtime_nanos))
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn app_icon_key(_entry: &FileEntry) -> Option<VideoThumbKey> {
+    None
+}
+
+#[cfg(target_os = "macos")]
 pub fn finder_folder_icon_key(entry: &FileEntry) -> Option<VideoThumbKey> {
     if !entry.is_dir
         || entry
@@ -223,27 +259,42 @@ pub fn finder_folder_icon_key(entry: &FileEntry) -> Option<VideoThumbKey> {
     Some((entry.path.clone(), meta.len().saturating_add(2), mtime_nanos))
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn finder_folder_icon_key(_entry: &FileEntry) -> Option<VideoThumbKey> {
+    None
+}
+
 pub fn is_supported_custom_icon_image(path: &Path) -> bool {
     path.is_file()
         && path
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|ext| {
-                matches!(
-                    ext.to_ascii_lowercase().as_str(),
-                    "png"
-                        | "jpg"
-                        | "jpeg"
-                        | "gif"
-                        | "webp"
-                        | "bmp"
-                        | "ico"
-                        | "icns"
-                        | "svg"
-                        | "tiff"
-                        | "tif"
-                        | "heic"
-                )
+                #[cfg(target_os = "macos")]
+                {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "png"
+                            | "jpg"
+                            | "jpeg"
+                            | "gif"
+                            | "webp"
+                            | "bmp"
+                            | "ico"
+                            | "icns"
+                            | "svg"
+                            | "tiff"
+                            | "tif"
+                            | "heic"
+                    )
+                }
+                #[cfg(not(target_os = "macos"))]
+                {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "svg"
+                    )
+                }
             })
 }
 
@@ -251,10 +302,17 @@ pub fn needs_raster_cache(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|ext| {
-            matches!(
-                ext.to_ascii_lowercase().as_str(),
-                "icns" | "svg" | "tiff" | "tif" | "heic"
-            )
+            #[cfg(target_os = "macos")]
+            {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "icns" | "svg" | "tiff" | "tif" | "heic"
+                )
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                ext.eq_ignore_ascii_case("svg")
+            }
         })
 }
 
@@ -272,6 +330,7 @@ pub fn custom_image_thumb_key(path: &Path) -> Option<VideoThumbKey> {
     Some((path.to_path_buf(), meta.len() ^ 0x4943_4f50, mtime_nanos))
 }
 
+#[cfg(target_os = "macos")]
 fn save_ns_image_as_png(icon: &objc2_app_kit::NSImage, out_png: &Path) -> Option<PathBuf> {
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
     use objc2_foundation::{NSDictionary, NSSize};
@@ -291,6 +350,7 @@ fn save_ns_image_as_png(icon: &objc2_app_kit::NSImage, out_png: &Path) -> Option
     Some(out_png.to_path_buf())
 }
 
+#[cfg(target_os = "macos")]
 pub fn generate_app_icon_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
     if let Some(existing) = existing_cached_thumbnail(key) {
         return Some(existing);
@@ -306,6 +366,11 @@ pub fn generate_app_icon_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
     let ns_path = NSString::from_str(&key.0.to_string_lossy());
     let icon = ws.iconForFile(&ns_path);
     save_ns_image_as_png(&icon, &out_png)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn generate_app_icon_thumbnail(_key: &VideoThumbKey) -> Option<PathBuf> {
+    None
 }
 
 fn render_svg_to_png(svg_path: &Path, out_png: &Path) -> Option<PathBuf> {
@@ -347,13 +412,21 @@ pub fn generate_custom_image_thumbnail(key: &VideoThumbKey) -> Option<PathBuf> {
         return render_svg_to_png(&key.0, &out_png);
     }
 
-    use objc2::AnyThread;
-    use objc2_app_kit::NSImage;
-    use objc2_foundation::NSString;
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::AnyThread;
+        use objc2_app_kit::NSImage;
+        use objc2_foundation::NSString;
 
-    let ns_path = NSString::from_str(&key.0.to_string_lossy());
-    let image = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)?;
-    save_ns_image_as_png(&image, &out_png)
+        let ns_path = NSString::from_str(&key.0.to_string_lossy());
+        let image = NSImage::initWithContentsOfFile(NSImage::alloc(), &ns_path)?;
+        save_ns_image_as_png(&image, &out_png)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = out_png;
+        None
+    }
 }
 
 #[cfg(test)]

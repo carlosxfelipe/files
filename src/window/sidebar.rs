@@ -23,11 +23,14 @@ impl FilesWindow {
         let active_place = &self.active().place;
         let bookmarks = cx.global::<AppState>().user_data.bookmarks.clone();
         let quick_access = cx.global::<AppState>().settings.quick_access.clone();
+        #[cfg(target_os = "macos")]
         let top_pad = if !window.is_fullscreen() {
             px(44.0)
         } else {
             px(12.0)
         };
+        #[cfg(not(target_os = "macos"))]
+        let top_pad = px(12.0);
 
         let mut places: Vec<(&'static str, String, PlaceKind)> = Vec::new();
         for item in QuickAccessItem::ALL {
@@ -240,6 +243,7 @@ impl FilesWindow {
 
         let sidebar_width = self.effective_sidebar_width(window);
         let resizing = self.sidebar_resizing.is_some();
+        let corners = self.client_corner_radii(window);
 
         div()
             .w(px(sidebar_width))
@@ -247,6 +251,8 @@ impl FilesWindow {
             .h_full()
             .relative()
             .bg(theme.sidebar_bg)
+            .rounded_tl(corners.top_left)
+            .rounded_bl(corners.bottom_left)
             .border_r_1()
             .border_color(if resizing { theme.accent } else { theme.border })
             .flex()

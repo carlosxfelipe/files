@@ -51,7 +51,8 @@ fn perceived_luma(c: (u8, u8, u8)) -> f32 {
     (0.299 * f32::from(c.0) + 0.587 * f32::from(c.1) + 0.114 * f32::from(c.2)) / 255.0
 }
 
-fn macos_accent_rgb(is_dark: bool) -> Option<(u8, u8, u8)> {
+#[cfg(target_os = "macos")]
+fn system_accent_rgb(is_dark: bool) -> Option<(u8, u8, u8)> {
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -94,6 +95,37 @@ fn macos_accent_rgb(is_dark: bool) -> Option<(u8, u8, u8)> {
     result.get()
 }
 
+#[cfg(target_os = "linux")]
+fn system_accent_rgb(_is_dark: bool) -> Option<(u8, u8, u8)> {
+    let out = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "accent-color"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&out.stdout);
+    let name = raw.trim().trim_matches('\'').trim_matches('"');
+    match name {
+        "blue" => Some((0x35, 0x84, 0xe4)),
+        "teal" => Some((0x21, 0x90, 0xa4)),
+        "green" => Some((0x3a, 0x94, 0x4a)),
+        "yellow" => Some((0xc8, 0x88, 0x00)),
+        "orange" => Some((0xed, 0x5b, 0x00)),
+        "red" => Some((0xe6, 0x2d, 0x42)),
+        "pink" => Some((0xd5, 0x61, 0x99)),
+        "purple" => Some((0x91, 0x41, 0xac)),
+        "slate" => Some((0x6f, 0x83, 0x96)),
+        _ => None,
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn system_accent_rgb(_is_dark: bool) -> Option<(u8, u8, u8)> {
+    None
+}
+
+#[cfg(target_os = "macos")]
 pub fn observe_system_colors(tx: async_channel::Sender<()>) {
     use std::ptr::NonNull;
 
@@ -112,6 +144,38 @@ pub fn observe_system_colors(tx: async_channel::Sender<()>) {
     };
     std::mem::forget(observer);
 }
+
+#[cfg(target_os = "linux")]
+pub fn observe_system_colors(tx: async_channel::Sender<()>) {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    std::thread::spawn(move || {
+        let Ok(mut child) = Command::new("gsettings")
+            .args(["monitor", "org.gnome.desktop.interface", "accent-color"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+        else {
+            return;
+        };
+        let Some(stdout) = child.stdout.take() else {
+            return;
+        };
+        let reader = BufReader::new(stdout);
+        for line in reader.lines() {
+            if line.is_err() || tx.try_send(()).is_err() {
+                break;
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    });
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn observe_system_colors(_tx: async_channel::Sender<()>) {}
 
 impl AdwaitaTheme {
     pub fn themed_icon_path(&self, raw_path: &'static str) -> SharedString {
@@ -139,7 +203,7 @@ impl AdwaitaTheme {
     }
 
     pub fn light() -> Self {
-        let custom = macos_accent_rgb(false);
+        let custom = system_accent_rgb(false);
         let accent_tuple = custom.unwrap_or((0x35, 0x84, 0xe4));
         let accent_u32 = rgb_u32(accent_tuple);
         let accent_fg = if perceived_luma(accent_tuple) > 0.68 {
@@ -153,7 +217,10 @@ impl AdwaitaTheme {
             is_dark: false,
             window_bg: rgb(0xfafafb).into(),
             view_bg: rgb(0xffffff).into(),
+            #[cfg(target_os = "macos")]
             sidebar_bg: Hsla::from(rgb(0xf2f2f4)).opacity(0.86),
+            #[cfg(not(target_os = "macos"))]
+            sidebar_bg: rgb(0xf2f2f4).into(),
             headerbar_bg: rgb(0xf3f3f5).into(),
             card_bg: rgb(0xf6f6f7).into(),
             elevated_bg: rgb(0xffffff).into(),
@@ -178,7 +245,7 @@ impl AdwaitaTheme {
     }
 
     pub fn dark() -> Self {
-        let custom = macos_accent_rgb(true);
+        let custom = system_accent_rgb(true);
         let accent_tuple = custom.unwrap_or((0x35, 0x84, 0xe4));
         let accent_u32 = rgb_u32(accent_tuple);
         let light_accent = custom
@@ -195,7 +262,10 @@ impl AdwaitaTheme {
             is_dark: true,
             window_bg: rgb(0x222226).into(),
             view_bg: rgb(0x1e1e22).into(),
+            #[cfg(target_os = "macos")]
             sidebar_bg: Hsla::from(rgb(0x28282c)).opacity(0.78),
+            #[cfg(not(target_os = "macos"))]
+            sidebar_bg: rgb(0x28282c).into(),
             headerbar_bg: rgb(0x28282d).into(),
             card_bg: rgb(0x303036).into(),
             elevated_bg: rgb(0x36363d).into(),

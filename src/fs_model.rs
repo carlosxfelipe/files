@@ -104,6 +104,7 @@ pub struct FileEntry {
     pub is_macos_tagged: bool,
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn plist_bytes_have_tags(bytes: &[u8]) -> bool {
     if bytes.starts_with(b"bplist00") {
         // Binary plist trailer is the last 32 bytes; minimum valid file is 8 + 32 = 40 bytes.
@@ -149,6 +150,7 @@ fn plist_bytes_have_tags(bytes: &[u8]) -> bool {
 }
 
 /// Returns true when `path` has at least one macOS Finder tag (`com.apple.metadata:_kMDItemUserTags`).
+#[cfg(target_os = "macos")]
 pub fn has_macos_folder_tag(path: &Path) -> bool {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -205,6 +207,12 @@ pub fn has_macos_folder_tag(path: &Path) -> bool {
     plist_bytes_have_tags(&heap_buf[..ret2 as usize])
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn has_macos_folder_tag(_path: &Path) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
 fn macos_tagged_folders() -> Vec<PathBuf> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
@@ -226,6 +234,11 @@ fn macos_tagged_folders() -> Vec<PathBuf> {
         .filter(|slice| !slice.is_empty())
         .map(|slice| PathBuf::from(OsStr::from_bytes(slice)))
         .collect()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn macos_tagged_folders() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 impl FileEntry {
@@ -565,9 +578,30 @@ fn load_directory_entries(dir: &Path, starred: &HashSet<PathBuf>) -> Result<Vec<
     Ok(out)
 }
 
+#[cfg(target_os = "linux")]
+pub fn xdg_trash_base_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir().join(".local").join("share"))
+        .join("Trash")
+}
+
+#[cfg(target_os = "macos")]
 pub fn trash_files_dir() -> Option<PathBuf> {
     let p = home_dir().join(".Trash");
     p.exists().then_some(p)
+}
+
+#[cfg(target_os = "linux")]
+pub fn trash_files_dir() -> Option<PathBuf> {
+    let p = xdg_trash_base_dir().join("files");
+    p.exists().then_some(p)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+pub fn trash_files_dir() -> Option<PathBuf> {
+    None
 }
 
 fn load_trash_entries(starred: &HashSet<PathBuf>) -> Result<Vec<FileEntry>, String> {
@@ -853,10 +887,25 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
         }
 
         let s = mp.to_string_lossy();
-        if s.starts_with("/System/Volumes")
+        #[cfg(target_os = "macos")]
+        let skip_mount = s.starts_with("/System/Volumes")
             || s.starts_with("/private")
+            || s.starts_with("/dev");
+        #[cfg(target_os = "linux")]
+        let skip_mount = s.starts_with("/proc")
+            || s.starts_with("/sys")
             || s.starts_with("/dev")
-        {
+            || s.starts_with("/snap")
+            || s.starts_with("/boot")
+            || s.starts_with("/efi")
+            || s.starts_with("/tmp")
+            || s.starts_with("/var/lib/docker")
+            || s.starts_with("/var/lib/containers")
+            || s.starts_with("/var/snap")
+            || (s.starts_with("/run") && !s.starts_with("/run/media"));
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let skip_mount = false;
+        if skip_mount {
             continue;
         }
 
@@ -866,12 +915,12 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
         }
         let raw_name = disk.name().to_string_lossy().trim().to_string();
         let name = if mp == Path::new("/") {
-            if raw_name.is_empty() {
+            if raw_name.is_empty() || raw_name.starts_with("/dev/") {
                 tr("Computer").to_string()
             } else {
                 raw_name
             }
-        } else if !raw_name.is_empty() {
+        } else if !raw_name.is_empty() && !raw_name.starts_with("/dev/") {
             raw_name
         } else {
             mp.file_name()
@@ -935,6 +984,7 @@ mod tests {
         assert!(!plist_bytes_have_tags(b"bplist00"));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn macos_folder_tag_xattr_marks_folder_as_starred() {
         use std::ffi::CString;

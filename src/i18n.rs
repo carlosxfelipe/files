@@ -289,28 +289,31 @@ fn detect_locale() -> String {
         }
     }
 
-    if let Ok(out) = std::process::Command::new("defaults")
-        .args(["read", "-g", "AppleLocale"])
-        .output()
-        && out.status.success()
+    #[cfg(target_os = "macos")]
     {
-        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !s.is_empty() {
-            return s;
+        if let Ok(out) = std::process::Command::new("defaults")
+            .args(["read", "-g", "AppleLocale"])
+            .output()
+            && out.status.success()
+        {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !s.is_empty() {
+                return s;
+            }
         }
-    }
-    if let Ok(out) = std::process::Command::new("defaults")
-        .args(["read", "-g", "AppleLanguages"])
-        .output()
-        && out.status.success()
-    {
-        let text = String::from_utf8_lossy(&out.stdout);
-        for line in text.lines() {
-            let cleaned = line
-                .trim()
-                .trim_matches(|c| c == '"' || c == ',' || c == '(' || c == ')');
-            if !cleaned.is_empty() {
-                return cleaned.to_string();
+        if let Ok(out) = std::process::Command::new("defaults")
+            .args(["read", "-g", "AppleLanguages"])
+            .output()
+            && out.status.success()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                let cleaned = line
+                    .trim()
+                    .trim_matches(|c| c == '"' || c == ',' || c == '(' || c == ')');
+                if !cleaned.is_empty() {
+                    return cleaned.to_string();
+                }
             }
         }
     }

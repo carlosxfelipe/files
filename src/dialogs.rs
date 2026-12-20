@@ -36,7 +36,7 @@ impl ShortcutsWindow {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+        if ks.key == "escape" || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w") {
             window.remove_window();
         }
     }
@@ -53,6 +53,7 @@ impl Render for ShortcutsWindow {
         let theme = cx.global::<AppState>().theme_for(window.appearance());
         let kbd_bg = theme.text.opacity(0.09);
 
+        #[cfg(target_os = "macos")]
         let sections: &[(&str, &[(&str, &str)])] = &[
             (
                 tr("General"),
@@ -104,6 +105,62 @@ impl Render for ShortcutsWindow {
                     (tr("Move to Trash"), "⌘⌫"),
                     (tr("Delete Permanently"), "Shift+Delete"),
                     (tr("Properties"), "⌘I"),
+                ],
+            ),
+        ];
+
+        #[cfg(not(target_os = "macos"))]
+        let sections: &[(&str, &[(&str, &str)])] = &[
+            (
+                tr("General"),
+                &[
+                    (tr("New Tab"), "Ctrl+T"),
+                    (tr("New Window"), "Ctrl+N"),
+                    (tr("Close Tab"), "Ctrl+W"),
+                    (tr("Toggle Sidebar"), "F9"),
+                    (tr("Preferences"), "Ctrl+,"),
+                    (tr("Keyboard Shortcuts"), "Ctrl+?"),
+                    (tr("Help"), "F1"),
+                ],
+            ),
+            (
+                tr("Navigation"),
+                &[
+                    (tr("Go Back"), "Alt+←"),
+                    (tr("Go Forward"), "Alt+→"),
+                    (tr("Parent Folder"), "Alt+↑"),
+                    (tr("Home"), "Alt+Home"),
+                    (tr("Enter Location"), "Ctrl+L"),
+                    (tr("Search"), "Ctrl+F"),
+                    (tr("Reload"), "Ctrl+R / F5"),
+                ],
+            ),
+            (
+                tr("View"),
+                &[
+                    (tr("Grid View"), "Ctrl+1"),
+                    (tr("List View"), "Ctrl+2"),
+                    (tr("Show Hidden Files"), "Ctrl+H"),
+                    (tr("Zoom In"), "Ctrl++"),
+                    (tr("Zoom Out"), "Ctrl+-"),
+                    (tr("Reset Zoom"), "Ctrl+0"),
+                ],
+            ),
+            (
+                tr("Editing"),
+                &[
+                    (tr("Undo"), "Ctrl+Z"),
+                    (tr("Redo"), "Ctrl+Shift+Z"),
+                    (tr("New Folder"), "Ctrl+Shift+N"),
+                    (tr("Rename"), "F2"),
+                    (tr("Copy"), "Ctrl+C"),
+                    (tr("Cut"), "Ctrl+X"),
+                    (tr("Paste"), "Ctrl+V"),
+                    (tr("Duplicate"), "Ctrl+D"),
+                    (tr("Select All"), "Ctrl+A"),
+                    (tr("Move to Trash"), "Delete"),
+                    (tr("Delete Permanently"), "Shift+Delete"),
+                    (tr("Properties"), "Ctrl+I / Alt+Enter"),
                 ],
             ),
         ];
@@ -182,7 +239,7 @@ impl AboutWindow {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+        if ks.key == "escape" || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w") {
             window.remove_window();
         }
     }
@@ -273,6 +330,7 @@ pub struct PropertiesWindow {
     icon_error: Option<String>,
 }
 
+#[cfg(target_os = "macos")]
 fn hide_min_zoom_traffic_lights(window: &mut Window) {
     use objc2_app_kit::{NSView, NSWindowButton};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -291,6 +349,9 @@ fn hide_min_zoom_traffic_lights(window: &mut Window) {
         }
     }
 }
+
+#[cfg(not(target_os = "macos"))]
+fn hide_min_zoom_traffic_lights(_window: &mut Window) {}
 
 impl PropertiesWindow {
     pub fn new(
@@ -335,7 +396,7 @@ impl PropertiesWindow {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        if ks.key == "escape" || (ks.modifiers.platform && ks.key == "w") {
+        if ks.key == "escape" || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w") {
             window.remove_window();
         }
     }

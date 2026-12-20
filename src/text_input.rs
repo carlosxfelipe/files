@@ -318,7 +318,7 @@ impl TextInput {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        let secondary = ks.modifiers.platform;
+        let secondary = crate::app_state::is_secondary_modifier(&ks.modifiers);
 
         if secondary {
             match ks.key.as_str() {

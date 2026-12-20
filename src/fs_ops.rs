@@ -64,17 +64,24 @@ pub fn is_protected_for_home(path: &Path, home: &Path) -> bool {
         "/users",
         "/volumes",
         "/bin",
+        "/boot",
         "/cores",
         "/dev",
         "/etc",
         "/home",
+        "/lib",
+        "/lib64",
         "/opt",
         "/pkg",
         "/private",
         "/private/etc",
         "/private/tmp",
         "/private/var",
+        "/proc",
+        "/root",
+        "/run",
         "/sbin",
+        "/sys",
         "/tmp",
         "/usr",
         "/var",
@@ -82,8 +89,11 @@ pub fn is_protected_for_home(path: &Path, home: &Path) -> bool {
     const SUBTREE: &[&str] = &[
         "/system",
         "/bin",
+        "/boot",
         "/sbin",
         "/dev",
+        "/proc",
+        "/sys",
         "/usr/bin",
         "/usr/lib",
         "/usr/libexec",
@@ -297,6 +307,7 @@ pub fn open_with_default_app(path: &Path) -> Result<()> {
     open::that_detached(path).with_context(|| format!("Failed to open {}", path.display()))
 }
 
+#[cfg(target_os = "macos")]
 pub fn open_in_terminal(dir: &Path) -> Result<()> {
     let dir_str = dir.to_string_lossy().into_owned();
     if std::process::Command::new("open")
@@ -318,6 +329,50 @@ pub fn open_in_terminal(dir: &Path) -> Result<()> {
         .spawn()
         .context("Failed to launch Terminal")?;
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn open_in_terminal(dir: &Path) -> Result<()> {
+    if let Ok(term) = std::env::var("TERMINAL") {
+        let term = term.trim();
+        if !term.is_empty()
+            && std::process::Command::new(term)
+                .current_dir(dir)
+                .spawn()
+                .is_ok()
+        {
+            return Ok(());
+        }
+    }
+
+    let dir_str = dir.to_string_lossy().into_owned();
+    let candidates: &[(&str, &[&str])] = &[
+        ("xdg-terminal-exec", &[]),
+        ("ptyxis", &["--working-directory", &dir_str]),
+        ("kgx", &["--working-directory", &dir_str]),
+        ("gnome-terminal", &["--working-directory", &dir_str]),
+        ("konsole", &["--workdir", &dir_str]),
+        ("xfce4-terminal", &["--working-directory", &dir_str]),
+        ("kitty", &["--directory", &dir_str]),
+        ("alacritty", &["--working-directory", &dir_str]),
+        ("wezterm", &["start", "--cwd", &dir_str]),
+        ("foot", &["--working-directory", &dir_str]),
+        ("tilix", &["--working-directory", &dir_str]),
+        ("terminator", &["--working-directory", &dir_str]),
+        ("mate-terminal", &["--working-directory", &dir_str]),
+        ("x-terminal-emulator", &[]),
+        ("xterm", &[]),
+    ];
+
+    for &(bin, args) in candidates {
+        let mut cmd = std::process::Command::new(bin);
+        cmd.args(args).current_dir(dir);
+        if cmd.spawn().is_ok() {
+            return Ok(());
+        }
+    }
+
+    Err(anyhow!("Failed to launch Terminal"))
 }
 
 pub fn create_folder(parent: &Path, name: &str) -> Result<PathBuf> {
@@ -440,23 +495,54 @@ pub fn compress_items(paths: &[PathBuf]) -> Result<PathBuf> {
 
     let dest_zip = unique_destination(parent, &base_name, false);
 
-    if paths.len() == 1 {
-        // Native macOS Finder Archive Utility compression via `ditto`.
-        let out = std::process::Command::new("ditto")
-            .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
-            .arg(&paths[0])
-            .arg(&dest_zip)
-            .output()
-            .context("Failed to launch ditto")?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(anyhow!(if err.is_empty() {
-                "Compression failed.".to_string()
-            } else {
-                err
-            }));
+    #[cfg(target_os = "macos")]
+    {
+        if paths.len() == 1 {
+            // Native macOS Finder Archive Utility compression via `ditto`.
+            let out = std::process::Command::new("ditto")
+                .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
+                .arg(&paths[0])
+                .arg(&dest_zip)
+                .output()
+                .context("Failed to launch ditto")?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(anyhow!(if err.is_empty() {
+                    "Compression failed.".to_string()
+                } else {
+                    err
+                }));
+            }
+        } else {
+            let mut names = Vec::with_capacity(paths.len());
+            for p in paths {
+                let name = p
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or_else(|| anyhow!("Invalid file name."))?;
+                names.push(name.to_string());
+            }
+            let out = std::process::Command::new("/usr/bin/zip")
+                .arg("-r")
+                .arg("-q")
+                .arg(&dest_zip)
+                .args(&names)
+                .current_dir(parent)
+                .output()
+                .context("Failed to launch zip")?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(anyhow!(if err.is_empty() {
+                    "Compression failed.".to_string()
+                } else {
+                    err
+                }));
+            }
         }
-    } else {
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
         let mut names = Vec::with_capacity(paths.len());
         for p in paths {
             let name = p
@@ -465,7 +551,7 @@ pub fn compress_items(paths: &[PathBuf]) -> Result<PathBuf> {
                 .ok_or_else(|| anyhow!("Invalid file name."))?;
             names.push(name.to_string());
         }
-        let out = std::process::Command::new("/usr/bin/zip")
+        let out = std::process::Command::new("zip")
             .arg("-r")
             .arg("-q")
             .arg(&dest_zip)
@@ -632,6 +718,8 @@ impl UndoOp {
                         copy_recursive(trash_path, orig)?;
                         delete_permanently_single(trash_path)?;
                     }
+                    #[cfg(target_os = "linux")]
+                    remove_linux_trashinfo(trash_path);
                 }
             }
         }
@@ -729,9 +817,19 @@ pub fn empty_trash() -> Result<()> {
             let _ = delete_permanently_single(&item.path());
         }
     }
+    #[cfg(target_os = "linux")]
+    {
+        let info_dir = crate::fs_model::xdg_trash_base_dir().join("info");
+        if let Ok(rd) = fs::read_dir(&info_dir) {
+            for item in rd.flatten() {
+                let _ = delete_permanently_single(&item.path());
+            }
+        }
+    }
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 pub fn restore_from_trash(paths: &[PathBuf]) -> Result<usize> {
     let mut restored = 0;
     let home = crate::config::home_dir();
@@ -741,6 +839,44 @@ pub fn restore_from_trash(paths: &[PathBuf]) -> Result<usize> {
             if fs::rename(p, &dest).is_ok() {
                 restored += 1;
             }
+        }
+    }
+    Ok(restored)
+}
+
+#[cfg(target_os = "linux")]
+pub fn restore_from_trash(paths: &[PathBuf]) -> Result<usize> {
+    let mut restored = 0;
+    let home = crate::config::home_dir();
+    for p in paths {
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let target_parent_and_name = read_linux_trashinfo_original_path(p).and_then(|orig| {
+            let parent = orig.parent()?.to_path_buf();
+            let orig_name = orig.file_name()?.to_str()?.to_string();
+            Some((parent, orig_name))
+        });
+
+        let dest = if let Some((parent, orig_name)) = target_parent_and_name {
+            let _ = fs::create_dir_all(&parent);
+            unique_destination(&parent, &orig_name, false)
+        } else {
+            unique_destination(&home, name, false)
+        };
+
+        let moved = if fs::rename(p, &dest).is_ok() {
+            true
+        } else if copy_recursive(p, &dest).is_ok() {
+            let _ = delete_permanently_single(p);
+            true
+        } else {
+            false
+        };
+
+        if moved {
+            remove_linux_trashinfo(p);
+            restored += 1;
         }
     }
     Ok(restored)
@@ -936,6 +1072,7 @@ fn delete_permanently_single(path: &Path) -> Result<()> {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn trash_single(path: &Path) -> Result<Option<PathBuf>> {
     use objc2::rc::Retained;
     use objc2_foundation::{NSFileManager, NSString, NSURL};
@@ -955,6 +1092,175 @@ fn trash_single(path: &Path) -> Result<Option<PathBuf>> {
         .and_then(|u| u.path())
         .map(|s| PathBuf::from(s.to_string()));
     Ok(dest)
+}
+
+#[cfg(target_os = "linux")]
+fn percent_encode_trash_path(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len());
+    for &b in bytes {
+        let keep = b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_' | b'.' | b'~');
+        if keep {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn percent_decode_trash_path(raw: &str) -> PathBuf {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (
+                (bytes[i + 1] as char).to_digit(16),
+                (bytes[i + 2] as char).to_digit(16),
+            )
+        {
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    PathBuf::from(OsString::from_vec(out))
+}
+
+#[cfg(target_os = "linux")]
+fn linux_trashinfo_path_for(trash_file: &Path) -> Option<PathBuf> {
+    let name = trash_file.file_name()?.to_str()?;
+    Some(
+        crate::fs_model::xdg_trash_base_dir()
+            .join("info")
+            .join(format!("{name}.trashinfo")),
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn remove_linux_trashinfo(trash_file: &Path) {
+    if let Some(info_path) = linux_trashinfo_path_for(trash_file) {
+        let _ = fs::remove_file(info_path);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_linux_trashinfo_original_path(trash_file: &Path) -> Option<PathBuf> {
+    let info_path = linux_trashinfo_path_for(trash_file)?;
+    let content = fs::read_to_string(info_path).ok()?;
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("Path=") {
+            let decoded = percent_decode_trash_path(rest.trim());
+            if decoded.is_absolute() {
+                return Some(decoded);
+            }
+            return Some(crate::fs_model::xdg_trash_base_dir().join(decoded));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn format_deletion_date() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as libc::time_t;
+    let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
+    let ptr = unsafe { libc::localtime_r(&secs, tm.as_mut_ptr()) };
+    if !ptr.is_null() {
+        let tm = unsafe { tm.assume_init() };
+        format!(
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec
+        )
+    } else {
+        "1970-01-01T00:00:00".to_string()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn trash_single(path: &Path) -> Result<Option<PathBuf>> {
+    use std::io::Write;
+    use std::os::unix::ffi::OsStrExt;
+
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let name = abs
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| anyhow!("Invalid file name: {}", path.display()))?;
+
+    let base = crate::fs_model::xdg_trash_base_dir();
+    let files_dir = base.join("files");
+    let info_dir = base.join("info");
+    fs::create_dir_all(&files_dir)?;
+    fs::create_dir_all(&info_dir)?;
+
+    let path_name = Path::new(name);
+    let stem = path_name.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+    let ext = path_name.extension().and_then(|e| e.to_str());
+
+    let encoded_orig = percent_encode_trash_path(abs.as_os_str().as_bytes());
+    let deletion_date = format_deletion_date();
+    let trashinfo_body = format!(
+        "[Trash Info]\nPath={encoded_orig}\nDeletionDate={deletion_date}\n"
+    );
+
+    let mut chosen_dest = None;
+    let mut chosen_info = None;
+    for n in 0..10_000u32 {
+        let cand_name = if n == 0 {
+            name.to_string()
+        } else {
+            match ext {
+                Some(e) if !e.is_empty() => format!("{stem}.{n}.{e}"),
+                _ => format!("{stem}.{n}"),
+            }
+        };
+        let dest = files_dir.join(&cand_name);
+        let info = info_dir.join(format!("{cand_name}.trashinfo"));
+        if dest.exists() || fs::symlink_metadata(&dest).is_ok() {
+            continue;
+        }
+        if let Ok(mut f) = fs::OpenOptions::new().write(true).create_new(true).open(&info) {
+            if f.write_all(trashinfo_body.as_bytes()).is_ok() {
+                chosen_dest = Some(dest);
+                chosen_info = Some(info);
+                break;
+            }
+            let _ = fs::remove_file(&info);
+        }
+    }
+
+    let (dest, info) = match (chosen_dest, chosen_info) {
+        (Some(d), Some(i)) => (d, i),
+        _ => return Err(anyhow!("Failed to allocate Trash entry for {}", path.display())),
+    };
+
+    if fs::rename(&abs, &dest).is_err() {
+        if let Err(err) = copy_recursive(&abs, &dest).and_then(|()| delete_permanently_single(&abs)) {
+            let _ = fs::remove_file(&info);
+            return Err(err).with_context(|| format!("Failed to move {} to Trash", path.display()));
+        }
+    }
+
+    Ok(Some(dest))
 }
 
 #[cfg(test)]
@@ -1066,6 +1372,26 @@ mod tests {
         assert!(!is_protected_for_home(Path::new("/Users/alice/Documents/test.txt"), mac_home));
         assert!(!is_protected_for_home(Path::new("/Applications/Files.app"), mac_home));
         assert!(!is_protected_for_home(Path::new("/tmp/my_scratch"), mac_home));
+
+        let linux_home = Path::new("/home/alice");
+        assert!(is_protected_for_home(Path::new("/home"), linux_home));
+        assert!(is_protected_for_home(Path::new("/home/alice"), linux_home));
+        assert!(is_protected_for_home(Path::new("/boot"), linux_home));
+        assert!(is_protected_for_home(Path::new("/proc/self"), linux_home));
+        assert!(is_protected_for_home(Path::new("/sys/class"), linux_home));
+        assert!(!is_protected_for_home(Path::new("/home/alice/Documents/notes.txt"), linux_home));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_trash_path_percent_encoding_roundtrips() {
+        use std::os::unix::ffi::OsStrExt;
+        let orig = Path::new("/home/alice/Documentos/Relatório Final (100%).pdf");
+        let encoded = percent_encode_trash_path(orig.as_os_str().as_bytes());
+        assert!(encoded.contains("%20"));
+        assert!(encoded.contains("%25"));
+        let decoded = percent_decode_trash_path(&encoded);
+        assert_eq!(decoded, orig);
     }
 
     #[test]
