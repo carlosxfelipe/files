@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Decorations, Entity, FocusHandle,
     Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    ScrollHandle, SharedString, Window, div, img, point, prelude::*, px,
+    ScrollHandle, SharedString, Window, div, img, point, prelude::*, px, rems,
 };
 
 use crate::app_state::{
@@ -28,7 +28,7 @@ use crate::app_state::{
     ToggleHidden, ToggleMainMenu, ToggleSearch, ToggleSidebar, TrashSelected, UndoAction, ViewGrid,
     ViewList, ZoomIn, ZoomOut, ZoomReset, notify_all_windows_settings,
     notify_all_windows_user_data, open_about_window, open_help_window, open_preferences_window,
-    open_shortcuts_window, spawn_new_window,
+    open_shortcuts_window, sp, spawn_new_window, ui_scale,
 };
 use crate::config::{
     ClickPolicy, CustomFolderIcon, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH,
@@ -212,13 +212,13 @@ impl Render for DragFilesPreview {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(img(self.icon_path.clone()).size(px(22.0)))
+                    .child(img(self.icon_path.clone()).size(sp(22.0)))
                     .child(
                         div()
                             .text_xs()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(self.text)
-                            .max_w(px(180.0))
+                            .max_w(sp(180.0))
                             .truncate()
                             .child(self.label.clone()),
                     )
@@ -230,7 +230,7 @@ impl Render for DragFilesPreview {
                                 .rounded_full()
                                 .bg(self.accent)
                                 .text_color(gpui::white())
-                                .text_size(px(10.5))
+                                .text_size(rems(10.5 / 16.0))
                                 .font_weight(gpui::FontWeight::BOLD)
                                 .child(format!("{}", self.count)),
                         )
@@ -1487,7 +1487,8 @@ impl FilesWindow {
     }
 
     pub fn clamp_sidebar_width(width: f32, window: &Window) -> f32 {
-        let viewport_w: f32 = window.viewport_size().width / px(1.0);
+        let scale = ui_scale(window);
+        let viewport_w: f32 = (window.viewport_size().width / px(1.0)) / scale;
         let max_for_window = if viewport_w > 0.0 {
             MAX_SIDEBAR_WIDTH.min((viewport_w - 300.0).max(MIN_SIDEBAR_WIDTH))
         } else {
@@ -1509,7 +1510,7 @@ impl FilesWindow {
         let Some(drag) = self.sidebar_resizing else {
             return;
         };
-        let delta: f32 = (pos_x - drag.start_x) / px(1.0);
+        let delta: f32 = ((pos_x - drag.start_x) / px(1.0)) / ui_scale(window);
         let next = Self::clamp_sidebar_width(drag.start_width + delta, window);
         if (next - self.sidebar_width).abs() > 0.25 {
             self.sidebar_width = next;
@@ -1526,11 +1527,16 @@ impl FilesWindow {
         }
     }
 
-    pub fn update_column_resize(&mut self, pos_x: Pixels, cx: &mut Context<Self>) {
+    pub fn update_column_resize(
+        &mut self,
+        pos_x: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(drag) = self.col_resizing else {
             return;
         };
-        let delta: f32 = (pos_x - drag.start_x) / px(1.0);
+        let delta: f32 = ((pos_x - drag.start_x) / px(1.0)) / ui_scale(window);
         let s = &mut cx.global_mut::<AppState>().settings;
         match drag.column {
             None => {
@@ -2345,7 +2351,8 @@ impl Render for FilesWindow {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleMainMenu, window, cx| {
-                let pos = point(window.viewport_size().width - px(10.0), px(46.0));
+                let scale = ui_scale(window);
+                let pos = point(window.viewport_size().width - px(10.0 * scale), px(46.0 * scale));
                 this.open_main_menu(pos, window, cx);
             }))
             .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| {
@@ -2463,7 +2470,7 @@ impl Render for FilesWindow {
                 if this.sidebar_resizing.is_some() {
                     this.update_sidebar_resize(event.position.x, window, cx);
                 } else if this.col_resizing.is_some() {
-                    this.update_column_resize(event.position.x, cx);
+                    this.update_column_resize(event.position.x, window, cx);
                 } else if this.rubber_band.is_some() {
                     this.update_rubber_band(event.position, cx);
                 } else if let Some(start) = this.pathbar_drag_start {
@@ -2587,7 +2594,7 @@ impl Render for FilesWindow {
             );
 
         if let Some(toast) = self.toast.clone() {
-            content = content.child(self.render_toast(&toast));
+            content = content.child(self.render_toast(&toast, window));
         }
         if let Some(modal) = self.modal.clone() {
             content = content.child(self.render_modal(&modal, cx));

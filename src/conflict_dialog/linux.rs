@@ -6,7 +6,7 @@ use gpui::{
     WindowKind, WindowOptions, div, prelude::*, px, size, svg,
 };
 
-use crate::app_state::{AppState, base_window_options, is_secondary_modifier};
+use crate::app_state::{AppState, base_window_options, is_secondary_modifier, sp};
 use crate::config::ColorScheme;
 use crate::fs_ops::{ConflictAction, TransferKind};
 use crate::i18n::tr;
@@ -125,7 +125,7 @@ impl Render for ConflictDialogWindow {
                     .flex()
                     .items_start()
                     .gap_4()
-                    .child(svg().path(icon_asset).size(px(48.0)).flex_shrink_0())
+                    .child(svg().path(icon_asset).size(sp(48.0)).flex_shrink_0())
                     .child(
                         div()
                             .flex_1()
@@ -151,8 +151,8 @@ impl Render for ConflictDialogWindow {
                                     }))
                                     .child(
                                         div()
-                                            .size(px(16.0))
-                                            .rounded(px(4.0))
+                                            .size(sp(16.0))
+                                            .rounded(sp(4.0))
                                             .border_1()
                                             .border_color(if self.apply_all {
                                                 theme.accent
@@ -269,6 +269,7 @@ pub fn open_native_conflict_dialog(
         },
         move |window, cx| {
             window.set_window_title(tr("Replace existing item?"));
+            crate::app_state::apply_window_text_scale(window, cx);
             cx.new(|cx| ConflictDialogWindow::new(message, is_dir, cb, window, cx))
         },
     );

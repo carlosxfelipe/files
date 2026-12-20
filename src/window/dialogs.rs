@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-use gpui::{Context, MouseButton, div, img, prelude::*, px, svg};
+use gpui::{Context, MouseButton, Window, div, img, prelude::*, px, svg};
 
-use crate::app_state::AppState;
+use crate::app_state::{AppState, sp, ui_scale};
 use crate::fs_model::{FileEntry, format_size, format_timestamp};
 use crate::fs_ops::{ConflictAction, TransferBatch};
 use crate::i18n::tr;
@@ -38,7 +38,7 @@ pub enum ModalDialog {
 }
 
 impl FilesWindow {
-    pub(super) fn render_toast(&self, toast: &ToastState) -> impl IntoElement {
+    pub(super) fn render_toast(&self, toast: &ToastState, window: &Window) -> impl IntoElement {
         let theme = &self.theme;
         let bg = if toast.is_error {
             theme.danger
@@ -52,14 +52,14 @@ impl FilesWindow {
         };
 
         let left_offset = if self.sidebar_visible {
-            self.sidebar_width
+            self.sidebar_width * ui_scale(window)
         } else {
             0.0
         };
 
         div()
             .absolute()
-            .bottom(px(36.0))
+            .bottom(sp(36.0))
             .left(px(left_offset))
             .right_0()
             .flex()
@@ -119,7 +119,7 @@ impl FilesWindow {
                 };
 
                 div()
-                    .w(px(380.0))
+                    .w(sp(380.0))
                     .p_5()
                     .rounded_xl()
                     .bg(theme.elevated_bg)
@@ -223,17 +223,17 @@ impl FilesWindow {
                     };
                     let icon_el = if let Some(tp) = thumb_path {
                         div()
-                            .size(px(48.0))
+                            .size(sp(48.0))
                             .rounded_md()
                             .overflow_hidden()
                             .bg(theme.card_bg)
                             .border_1()
                             .border_color(theme.subtle_border)
-                            .child(img(tp).size(px(48.0)).object_fit(gpui::ObjectFit::Cover))
+                            .child(img(tp).size(sp(48.0)).object_fit(gpui::ObjectFit::Cover))
                             .into_any_element()
                     } else {
                         img(theme.themed_icon_path(entry.adwaita_icon_path()))
-                            .size(px(48.0))
+                            .size(sp(48.0))
                             .into_any_element()
                     };
                     div()
@@ -247,7 +247,7 @@ impl FilesWindow {
                                 .min_w_0()
                                 .flex()
                                 .flex_col()
-                                .gap(px(2.0))
+                                .gap(sp(2.0))
                                 .child(
                                     div()
                                         .text_xs()
@@ -332,7 +332,7 @@ impl FilesWindow {
                 let rename_expanded = info.rename_expanded;
 
                 div()
-                    .w(px(500.0))
+                    .w(sp(500.0))
                     .rounded_xl()
                     .bg(theme.window_bg)
                     .border_1()
@@ -344,9 +344,9 @@ impl FilesWindow {
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(
                         div()
-                            .h(px(46.0))
+                            .h(sp(46.0))
                             .px_2p5()
-                            .rounded_t(px(11.0))
+                            .rounded_t(sp(11.0))
                             .bg(theme.headerbar_bg)
                             .border_b_1()
                             .border_color(theme.border)
@@ -487,7 +487,7 @@ impl FilesWindow {
                                             .text_lg()
                                             .font_weight(gpui::FontWeight::BOLD)
                                             .text_center()
-                                            .max_w(px(440.0))
+                                            .max_w(sp(440.0))
                                             .child(primary_text),
                                     )
                                     .child(
@@ -495,7 +495,7 @@ impl FilesWindow {
                                             .text_xs()
                                             .text_color(theme.text_secondary)
                                             .text_center()
-                                            .max_w(px(440.0))
+                                            .max_w(sp(440.0))
                                             .child(subtitle),
                                     ),
                             )
@@ -543,7 +543,7 @@ impl FilesWindow {
                                                     } else {
                                                         "icons/chevron-right.svg"
                                                     })
-                                                    .size(px(12.0))
+                                                    .size(sp(12.0))
                                                     .text_color(theme.text_secondary),
                                             )
                                             .child(
@@ -619,8 +619,8 @@ impl FilesWindow {
                                     })
                                     .child(
                                         div()
-                                            .size(px(16.0))
-                                            .rounded(px(4.0))
+                                            .size(sp(16.0))
+                                            .rounded(sp(4.0))
                                             .border_1()
                                             .border_color(if info.apply_to_all {
                                                 theme.accent
@@ -639,7 +639,7 @@ impl FilesWindow {
                                                 b.child(
                                                     svg()
                                                         .path("icons/check.svg")
-                                                        .size(px(11.0))
+                                                        .size(sp(11.0))
                                                         .text_color(gpui::white()),
                                                 )
                                             }),

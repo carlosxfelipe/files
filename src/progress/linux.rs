@@ -6,7 +6,7 @@ use gpui::{
     prelude::*, px, size,
 };
 
-use crate::app_state::{AppState, base_window_options};
+use crate::app_state::{AppState, base_window_options, sp};
 use crate::config::ColorScheme;
 use crate::fs_model::format_size;
 use crate::fs_ops::{TransferKind, TransferProgress};
@@ -57,7 +57,7 @@ impl Render for ProgressWindow {
             .child(
                 div()
                     .w_full()
-                    .h(px(6.0))
+                    .h(sp(6.0))
                     .rounded_full()
                     .bg(theme.border)
                     .overflow_hidden()
@@ -184,6 +184,7 @@ pub fn update_transfer_progress(p: &TransferProgress, _scheme: ColorScheme, cx: 
                 },
                 move |window, cx| {
                     window.set_window_title(verb);
+                    crate::app_state::apply_window_text_scale(window, cx);
                     cx.new(|_| ProgressWindow { title, detail, pct })
                 },
             );

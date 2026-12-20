@@ -7,7 +7,7 @@ use gpui::{
 
 use crate::app_state::{
     AppState, activate_and_deminiaturize, base_window_options, is_secondary_modifier,
-    notify_all_windows_settings,
+    notify_all_windows_settings, sp,
 };
 use crate::config::{ClickPolicy, ColorScheme, DateFormat, QuickAccessItem, SortBy, ViewKind};
 use crate::i18n::tr;
@@ -44,9 +44,9 @@ impl PreferencesWindow {
     ) -> AnyElement {
         div()
             .id(id)
-            .w(px(38.0))
-            .h(px(22.0))
-            .p(px(2.0))
+            .w(sp(38.0))
+            .h(sp(22.0))
+            .p(sp(2.0))
             .rounded_full()
             .bg(if checked { theme.accent } else { theme.border })
             .cursor_pointer()
@@ -61,7 +61,7 @@ impl PreferencesWindow {
             }))
             .child(
                 div()
-                    .size(px(18.0))
+                    .size(sp(18.0))
                     .rounded_full()
                     .bg(gpui::white())
                     .shadow_sm(),
@@ -78,7 +78,7 @@ impl PreferencesWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         div()
-            .p(px(2.0))
+            .p(sp(2.0))
             .rounded_lg()
             .bg(theme.window_bg)
             .border_1()
@@ -487,6 +487,7 @@ pub fn open_native_preferences_window(cx: &mut App) {
         },
         |window, cx| {
             window.set_window_title(tr("Preferences"));
+            crate::app_state::apply_window_text_scale(window, cx);
             cx.new(|cx| PreferencesWindow::new(window, cx))
         },
     );

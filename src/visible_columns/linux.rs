@@ -8,7 +8,7 @@ use gpui::{
 
 use crate::app_state::{
     AppState, activate_and_deminiaturize, base_window_options, is_secondary_modifier,
-    notify_all_windows_settings,
+    notify_all_windows_settings, sp,
 };
 use crate::config::{ListColumnConfig, Settings};
 use crate::i18n::tr;
@@ -92,7 +92,7 @@ impl Render for VisibleColumnsWindow {
                 .w_full()
                 .px_3p5()
                 .py_2p5()
-                .pl(px(62.0))
+                .pl(sp(62.0))
                 .text_sm()
                 .text_color(theme.text)
                 .child(tr("Name"))
@@ -114,7 +114,7 @@ impl Render for VisibleColumnsWindow {
             let arrow_btn = |id: (&'static str, usize), glyph: &'static str, enabled: bool| {
                 div()
                     .id(id)
-                    .size(px(22.0))
+                    .size(sp(22.0))
                     .rounded_md()
                     .bg(theme.window_bg)
                     .border_1()
@@ -168,9 +168,9 @@ impl Render for VisibleColumnsWindow {
 
             let switch = div()
                 .id(("vc-toggle", idx))
-                .w(px(36.0))
-                .h(px(20.0))
-                .p(px(2.0))
+                .w(sp(36.0))
+                .h(sp(20.0))
+                .p(sp(2.0))
                 .rounded_full()
                 .bg(if visible { theme.accent } else { theme.border })
                 .cursor_pointer()
@@ -192,7 +192,7 @@ impl Render for VisibleColumnsWindow {
                     notify_all_windows_settings(cx);
                     cx.notify();
                 }))
-                .child(div().size(px(16.0)).rounded_full().bg(gpui::white()));
+                .child(div().size(sp(16.0)).rounded_full().bg(gpui::white()));
 
             rows.push(
                 div()
@@ -238,9 +238,9 @@ impl Render for VisibleColumnsWindow {
                 .child(
                     div()
                         .id("vc-folder-only")
-                        .w(px(36.0))
-                        .h(px(20.0))
-                        .p(px(2.0))
+                        .w(sp(36.0))
+                        .h(sp(20.0))
+                        .p(sp(2.0))
                         .rounded_full()
                         .bg(if is_folder_custom {
                             theme.accent
@@ -265,7 +265,7 @@ impl Render for VisibleColumnsWindow {
                                 cx.notify();
                             }
                         }))
-                        .child(div().size(px(16.0)).rounded_full().bg(gpui::white())),
+                        .child(div().size(sp(16.0)).rounded_full().bg(gpui::white())),
                 )
         });
 
@@ -335,6 +335,7 @@ pub fn open_native_visible_columns_window(
         },
         move |window, cx| {
             window.set_window_title(tr("Visible Columns"));
+            crate::app_state::apply_window_text_scale(window, cx);
             cx.new(|cx| VisibleColumnsWindow::new(current_dir, subtitle, window, cx))
         },
     );

@@ -2,10 +2,10 @@ use std::path::PathBuf;
 
 use gpui::{
     AnimationExt, AnyElement, Context, CursorStyle, Decorations, MouseButton, ResizeEdge, Tiling,
-    Window, WindowButton, div, prelude::*, px, svg,
+    Window, WindowButton, div, prelude::*, px, rems, svg,
 };
 
-use crate::app_state::{AppState, notify_all_windows_settings};
+use crate::app_state::{AppState, notify_all_windows_settings, sp, ui_scale};
 use crate::config::{ViewKind, home_dir};
 use crate::fs_model::{PlaceKind, format_size};
 use crate::i18n::tr;
@@ -45,8 +45,8 @@ impl FilesWindow {
             div()
                 .id(id)
                 .occlude()
-                .h(px(28.0))
-                .w(px(28.0))
+                .h(sp(28.0))
+                .w(sp(28.0))
                 .rounded_md()
                 .cursor_pointer()
                 .flex()
@@ -54,7 +54,7 @@ impl FilesWindow {
                 .justify_center()
                 .hover(|s| s.bg(theme.hover_bg))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(svg().path(icon_path).size(px(14.0)).text_color(theme.text))
+                .child(svg().path(icon_path).size(sp(14.0)).text_color(theme.text))
         };
         let mut out = Vec::new();
         for btn in buttons.iter().flatten() {
@@ -217,11 +217,11 @@ impl FilesWindow {
         #[cfg(not(target_os = "macos"))]
         let mac_left_pad = px(10.0);
 
-        let hdr_btn_size = px(32.0);
-        let hdr_icon_size = px(20.0);
-        let toggle_btn_w = px(30.0);
-        let toggle_btn_h = px(28.0);
-        let toggle_icon_size = px(18.0);
+        let hdr_btn_size = sp(32.0);
+        let hdr_icon_size = sp(20.0);
+        let toggle_btn_w = sp(30.0);
+        let toggle_btn_h = sp(28.0);
+        let toggle_icon_size = sp(18.0);
 
         let icon_btn = |id: &'static str, icon: &'static str, active: bool, enabled: bool| {
             div()
@@ -264,7 +264,7 @@ impl FilesWindow {
 
         let mut bar = div()
             .id("headerbar")
-            .h(px(46.0))
+            .h(sp(46.0))
             .pl(mac_left_pad)
             .pr_2p5()
             .bg(theme.headerbar_bg)
@@ -356,7 +356,7 @@ impl FilesWindow {
                         div()
                             .rounded_md()
                             .bg(theme.text.opacity(0.06))
-                            .p(px(2.0))
+                            .p(sp(2.0))
                             .flex()
                             .items_center()
                             .child(
@@ -366,7 +366,7 @@ impl FilesWindow {
                                     .cursor_pointer()
                                     .w(toggle_btn_w)
                                     .h(toggle_btn_h)
-                                    .rounded(px(4.0))
+                                    .rounded(sp(4.0))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -394,7 +394,7 @@ impl FilesWindow {
                                     .cursor_pointer()
                                     .w(toggle_btn_w)
                                     .h(toggle_btn_h)
-                                    .rounded(px(4.0))
+                                    .rounded(sp(4.0))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -420,9 +420,14 @@ impl FilesWindow {
                         icon_btn("btn-sort-menu", "icons/chevron-down.svg", false, true)
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
-                                let anchor_x = (event.position().x + px(14.0))
-                                    .min(window.viewport_size().width - px(10.0));
-                                this.open_sort_menu(gpui::point(anchor_x, px(46.0)), window, cx);
+                                let scale = ui_scale(window);
+                                let anchor_x = (event.position().x + px(14.0 * scale))
+                                    .min(window.viewport_size().width - px(10.0 * scale));
+                                this.open_sort_menu(
+                                    gpui::point(anchor_x, px(46.0 * scale)),
+                                    window,
+                                    cx,
+                                );
                             })),
                     )
                     .child(
@@ -437,8 +442,13 @@ impl FilesWindow {
                         icon_btn("btn-main-menu", "icons/menu.svg", false, true)
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(|this, _event: &gpui::ClickEvent, window, cx| {
-                                let anchor_x = window.viewport_size().width - px(10.0);
-                                this.open_main_menu(gpui::point(anchor_x, px(46.0)), window, cx);
+                                let scale = ui_scale(window);
+                                let anchor_x = window.viewport_size().width - px(10.0 * scale);
+                                this.open_main_menu(
+                                    gpui::point(anchor_x, px(46.0 * scale)),
+                                    window,
+                                    cx,
+                                );
                             })),
                     ),
             );
@@ -511,7 +521,7 @@ impl FilesWindow {
             }
         };
 
-        let pathbar_h = px(32.0);
+        let pathbar_h = sp(32.0);
         let seg_count = segments.len();
         div()
             .id("pathbar")
@@ -561,7 +571,7 @@ impl FilesWindow {
                         d.child(
                             svg()
                                 .path("icons/chevron-right.svg")
-                                .size(px(11.0))
+                                .size(sp(11.0))
                                 .text_color(theme.text_muted),
                         )
                     })
@@ -570,7 +580,7 @@ impl FilesWindow {
                             .id(("path-seg", i))
                             .cursor_pointer()
                             .px_1p5()
-                            .py(px(3.0))
+                            .py(sp(3.0))
                             .rounded_sm()
                             .border_1()
                             .border_color(gpui::transparent_black())
@@ -628,7 +638,7 @@ impl FilesWindow {
                                 )
                             })
                             .when(i == 0, |d| {
-                                d.child(svg().path(icon).size(px(13.0)).text_color(if is_last {
+                                d.child(svg().path(icon).size(sp(13.0)).text_color(if is_last {
                                     theme.text
                                 } else {
                                     theme.text_secondary
@@ -636,7 +646,7 @@ impl FilesWindow {
                             })
                             .child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_size(rems(13.0 / 16.0))
                                     .font_weight(if is_last {
                                         gpui::FontWeight::SEMIBOLD
                                     } else {
@@ -656,7 +666,7 @@ impl FilesWindow {
     pub(super) fn render_tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &self.theme;
         div()
-            .h(px(32.0))
+            .h(sp(32.0))
             .px_2()
             .bg(theme.headerbar_bg)
             .border_b_1()
@@ -673,7 +683,7 @@ impl FilesWindow {
                     .flex_1()
                     .min_w_0()
                     .overflow_hidden()
-                    .h(px(26.0))
+                    .h(sp(26.0))
                     .px_2p5()
                     .rounded_md()
                     .bg(if active {
@@ -711,7 +721,7 @@ impl FilesWindow {
                         div()
                             .id(("tab-close", i))
                             .flex_shrink_0()
-                            .p(px(2.0))
+                            .p(sp(2.0))
                             .rounded_sm()
                             .hover(|s| s.bg(theme.hover_bg))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -721,7 +731,7 @@ impl FilesWindow {
                             .child(
                                 svg()
                                     .path("icons/close.svg")
-                                    .size(px(11.0))
+                                    .size(sp(11.0))
                                     .text_color(theme.text_muted),
                             ),
                     )
@@ -732,7 +742,7 @@ impl FilesWindow {
         let theme = &self.theme;
         let is_loading = self.active().loading;
         div()
-            .h(px(40.0))
+            .h(sp(40.0))
             .px_3()
             .bg(theme.headerbar_bg)
             .border_b_1()
@@ -744,7 +754,7 @@ impl FilesWindow {
             .child(
                 svg()
                     .path("icons/search.svg")
-                    .size(px(14.0))
+                    .size(sp(14.0))
                     .text_color(theme.text_muted),
             )
             .child(div().flex_1().child(self.search_input.clone()))
@@ -752,7 +762,7 @@ impl FilesWindow {
                 d.child(
                     svg()
                         .path("icons/spinner.svg")
-                        .size(px(14.0))
+                        .size(sp(14.0))
                         .text_color(theme.accent)
                         .with_animation(
                             "search-bar-spinner",
@@ -780,7 +790,7 @@ impl FilesWindow {
                     .child(
                         svg()
                             .path("icons/close.svg")
-                            .size(px(14.0))
+                            .size(sp(14.0))
                             .text_color(theme.text_secondary),
                     ),
             )
@@ -791,7 +801,7 @@ impl FilesWindow {
         let has_items = !self.active().visible_entries.is_empty();
         let has_sel = !self.active().selected_paths.is_empty();
         div()
-            .h(px(40.0))
+            .h(sp(40.0))
             .px_4()
             .bg(theme.card_bg)
             .border_b_1()
@@ -816,7 +826,7 @@ impl FilesWindow {
                                 .id("btn-restore-trash")
                                 .cursor_pointer()
                                 .px_2p5()
-                                .py(px(4.0))
+                                .py(sp(4.0))
                                 .rounded_md()
                                 .bg(theme.elevated_bg)
                                 .border_1()
@@ -835,7 +845,7 @@ impl FilesWindow {
                                 .id("btn-empty-trash")
                                 .cursor_pointer()
                                 .px_2p5()
-                                .py(px(4.0))
+                                .py(sp(4.0))
                                 .rounded_md()
                                 .bg(theme.danger)
                                 .text_color(gpui::white())
@@ -897,7 +907,7 @@ impl FilesWindow {
         };
 
         div()
-            .h(px(24.0))
+            .h(sp(24.0))
             .w_full()
             .px_3()
             .bg(theme.headerbar_bg)

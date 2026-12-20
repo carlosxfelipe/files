@@ -403,16 +403,19 @@ impl FilesWindow {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
+        use crate::app_state::{sp, ui_scale};
         use gpui::{MouseButton, div, prelude::*, px};
 
         let menu = self.popup_menu.as_ref()?;
         let theme = &self.theme;
+        let scale = ui_scale(window);
         let viewport = window.viewport_size();
         let vw: f32 = viewport.width / px(1.0);
         let vh: f32 = viewport.height / px(1.0);
 
-        let menu_w: f32 = 240.0;
-        let est_h: f32 = 12.0
+        let menu_w_base: f32 = 240.0;
+        let menu_w_px: f32 = menu_w_base * scale;
+        let est_h_px: f32 = (12.0
             + menu
                 .items
                 .iter()
@@ -421,21 +424,22 @@ impl FilesWindow {
                     MenuSpecItem::Header(_) => 24.0,
                     MenuSpecItem::Action { .. } => 30.0,
                 })
-                .sum::<f32>();
+                .sum::<f32>())
+            * scale;
 
         let raw_x: f32 = menu.position.x / px(1.0);
         let raw_y: f32 = menu.position.y / px(1.0);
         let mut x = if menu.align_right {
-            raw_x - menu_w
+            raw_x - menu_w_px
         } else {
             raw_x
         };
         let mut y = raw_y;
         if vw > 0.0 {
-            x = x.clamp(8.0, (vw - menu_w - 8.0).max(8.0));
+            x = x.clamp(8.0, (vw - menu_w_px - 8.0).max(8.0));
         }
         if vh > 0.0 {
-            y = y.clamp(8.0, (vh - est_h - 8.0).max(8.0));
+            y = y.clamp(8.0, (vh - est_h_px - 8.0).max(8.0));
         }
 
         let mut rows: Vec<gpui::AnyElement> = Vec::with_capacity(menu.items.len());
@@ -502,7 +506,7 @@ impl FilesWindow {
                         .id(("linux-popup-item", idx))
                         .mx_1()
                         .px_2p5()
-                        .h(px(28.0))
+                        .h(sp(28.0))
                         .rounded_md()
                         .flex()
                         .items_center()
@@ -536,7 +540,7 @@ impl FilesWindow {
                     if has_any_check {
                         row = row.child(
                             div()
-                                .w(px(14.0))
+                                .w(sp(14.0))
                                 .text_xs()
                                 .text_color(if *checked == Some(true) {
                                     theme.accent
@@ -590,7 +594,7 @@ impl FilesWindow {
                         .absolute()
                         .left(px(x))
                         .top(px(y))
-                        .w(px(menu_w))
+                        .w(sp(menu_w_base))
                         .max_h(px(max_h))
                         .overflow_y_scroll()
                         .py_1p5()

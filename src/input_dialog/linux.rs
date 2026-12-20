@@ -298,6 +298,7 @@ pub fn open_native_input_dialog(
         },
         move |window, cx| {
             window.set_window_title(&title);
+            crate::app_state::apply_window_text_scale(window, cx);
             cx.new(|cx| {
                 InputDialogWindow::new(
                     prompt,

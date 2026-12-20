@@ -9,7 +9,7 @@ use gpui::{
     WindowHandle, WindowKind, WindowOptions, div, img, prelude::*, px, size, svg,
 };
 
-use crate::app_state::{AppState, base_window_options, is_secondary_modifier};
+use crate::app_state::{AppState, base_window_options, is_secondary_modifier, sp};
 use crate::fs_model::{FileCategory, FileEntry, format_size, format_timestamp};
 use crate::i18n::tr;
 
@@ -212,7 +212,7 @@ impl Render for QuickLookWindow {
                     .justify_center()
                     .gap_3()
                     .p_6()
-                    .child(svg().path(icon_path).size(px(96.0)))
+                    .child(svg().path(icon_path).size(sp(96.0)))
                     .child(
                         div()
                             .text_base()
@@ -336,6 +336,7 @@ pub fn toggle(
         },
         move |window, cx| {
             window.set_window_title(&title);
+            crate::app_state::apply_window_text_scale(window, cx);
             cx.new(|cx| QuickLookWindow::new(first, Some(tx), window, cx))
         },
     );

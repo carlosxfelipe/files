@@ -163,6 +163,7 @@ pub fn open_native_help_window(cx: &mut App) {
         },
         |window, cx| {
             window.set_window_title(tr("Help"));
+            crate::app_state::apply_window_text_scale(window, cx);
             cx.new(|cx| HelpWindow::new(window, cx))
         },
     );
