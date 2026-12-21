@@ -85,9 +85,8 @@ impl DirWatcher {
                 if (fds[0].revents & libc::POLLIN) != 0 {
                     // Drain all queued inotify events.
                     loop {
-                        let n = unsafe {
-                            libc::read(inotify_fd, buf.as_mut_ptr().cast(), buf.len())
-                        };
+                        let n =
+                            unsafe { libc::read(inotify_fd, buf.as_mut_ptr().cast(), buf.len()) };
                         if n <= 0 {
                             break;
                         }
@@ -95,9 +94,8 @@ impl DirWatcher {
                     // Coalesce rapid bursts of filesystem changes.
                     thread::sleep(std::time::Duration::from_millis(120));
                     loop {
-                        let n = unsafe {
-                            libc::read(inotify_fd, buf.as_mut_ptr().cast(), buf.len())
-                        };
+                        let n =
+                            unsafe { libc::read(inotify_fd, buf.as_mut_ptr().cast(), buf.len()) };
                         if n <= 0 {
                             break;
                         }
@@ -148,7 +146,8 @@ mod tests {
 
     #[test]
     fn inotify_watcher_notifies_on_file_creation_and_stops_cleanly() {
-        let dir = std::env::temp_dir().join(format!("files_gpui_watch_test_{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("files_gpui_watch_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

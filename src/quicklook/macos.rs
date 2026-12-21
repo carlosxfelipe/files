@@ -37,8 +37,7 @@ mod imp {
             unsafe {
                 builder.add_method(
                     sel!(acceptsPreviewPanelControl:),
-                    accepts_preview_panel_control
-                        as extern "C" fn(_, Sel, *mut AnyObject) -> Bool,
+                    accepts_preview_panel_control as extern "C" fn(_, Sel, *mut AnyObject) -> Bool,
                 );
                 builder.add_method(
                     sel!(beginPreviewPanelControl:),
@@ -50,8 +49,7 @@ mod imp {
                 );
                 builder.add_method(
                     sel!(numberOfPreviewItemsInPreviewPanel:),
-                    number_of_preview_items
-                        as extern "C" fn(_, Sel, *mut AnyObject) -> NSInteger,
+                    number_of_preview_items as extern "C" fn(_, Sel, *mut AnyObject) -> NSInteger,
                 );
                 builder.add_method(
                     sel!(previewPanel:previewItemAtIndex:),
@@ -60,8 +58,7 @@ mod imp {
                 );
                 builder.add_method(
                     sel!(previewPanel:handleEvent:),
-                    handle_event
-                        as extern "C" fn(_, Sel, *mut AnyObject, *mut AnyObject) -> Bool,
+                    handle_event as extern "C" fn(_, Sel, *mut AnyObject, *mut AnyObject) -> Bool,
                 );
             }
 
@@ -77,11 +74,7 @@ mod imp {
         Bool::YES
     }
 
-    extern "C" fn begin_preview_panel_control(
-        this: &AnyObject,
-        _cmd: Sel,
-        panel: *mut AnyObject,
-    ) {
+    extern "C" fn begin_preview_panel_control(this: &AnyObject, _cmd: Sel, panel: *mut AnyObject) {
         if panel.is_null() {
             return;
         }
@@ -91,11 +84,7 @@ mod imp {
         }
     }
 
-    extern "C" fn end_preview_panel_control(
-        _this: &AnyObject,
-        _cmd: Sel,
-        panel: *mut AnyObject,
-    ) {
+    extern "C" fn end_preview_panel_control(_this: &AnyObject, _cmd: Sel, panel: *mut AnyObject) {
         if panel.is_null() {
             return;
         }
@@ -221,11 +210,7 @@ mod imp {
         visible.as_bool()
     }
 
-    pub fn toggle(
-        window: &Window,
-        paths: &[PathBuf],
-        step_tx: &async_channel::Sender<isize>,
-    ) {
+    pub fn toggle(window: &Window, paths: &[PathBuf], step_tx: &async_channel::Sender<isize>) {
         ensure_window_responder(window);
         if is_visible() {
             if let Some(panel) = shared_panel_if_exists() {

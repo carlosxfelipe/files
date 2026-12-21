@@ -271,7 +271,13 @@ impl PreferencesWindow {
         let mut card_children: Vec<AnyElement> = Vec::new();
         for (i, row) in rows.into_iter().enumerate() {
             if i > 0 {
-                card_children.push(div().w_full().h(px(1.0)).bg(theme.border).into_any_element());
+                card_children.push(
+                    div()
+                        .w_full()
+                        .h(px(1.0))
+                        .bg(theme.border)
+                        .into_any_element(),
+                );
             }
             card_children.push(row);
         }
@@ -305,61 +311,57 @@ impl PreferencesWindow {
 
     fn render_appearance(&self, theme: &PrefsTheme, cx: &mut Context<Self>) -> impl IntoElement {
         let s = cx.global::<AppState>().settings.clone();
-        div()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .child(Self::render_section(
-                tr("Appearance"),
-                vec![
-                    Self::render_row(
-                        tr("Style"),
-                        None,
-                        Self::render_segmented(
-                            "pref-style",
-                            &[
-                                (tr("System"), ColorScheme::System),
-                                (tr("Light"), ColorScheme::Light),
-                                (tr("Dark"), ColorScheme::Dark),
-                            ],
-                            s.color_scheme,
-                            theme,
-                            |v, cx| cx.global_mut::<AppState>().settings.color_scheme = v,
-                            cx,
-                        ),
+        div().flex().flex_col().gap_5().child(Self::render_section(
+            tr("Appearance"),
+            vec![
+                Self::render_row(
+                    tr("Style"),
+                    None,
+                    Self::render_segmented(
+                        "pref-style",
+                        &[
+                            (tr("System"), ColorScheme::System),
+                            (tr("Light"), ColorScheme::Light),
+                            (tr("Dark"), ColorScheme::Dark),
+                        ],
+                        s.color_scheme,
                         theme,
+                        |v, cx| cx.global_mut::<AppState>().settings.color_scheme = v,
+                        cx,
                     ),
-                    Self::render_row(
-                        tr("Default View"),
-                        None,
-                        Self::render_segmented(
-                            "pref-view",
-                            &[(tr("Grid"), ViewKind::Grid), (tr("List"), ViewKind::List)],
-                            s.default_view,
-                            theme,
-                            |v, cx| cx.global_mut::<AppState>().settings.default_view = v,
-                            cx,
-                        ),
+                    theme,
+                ),
+                Self::render_row(
+                    tr("Default View"),
+                    None,
+                    Self::render_segmented(
+                        "pref-view",
+                        &[(tr("Grid"), ViewKind::Grid), (tr("List"), ViewKind::List)],
+                        s.default_view,
                         theme,
+                        |v, cx| cx.global_mut::<AppState>().settings.default_view = v,
+                        cx,
                     ),
-                    Self::render_row(
-                        tr("Show Thumbnails"),
-                        Some(tr("Preview image files directly in Grid View")),
-                        Self::render_switch(
-                            "pref-thumbs",
-                            s.show_image_thumbnails,
-                            theme,
-                            |cx| {
-                                let cur = cx.global::<AppState>().settings.show_image_thumbnails;
-                                cx.global_mut::<AppState>().settings.show_image_thumbnails = !cur;
-                            },
-                            cx,
-                        ),
+                    theme,
+                ),
+                Self::render_row(
+                    tr("Show Thumbnails"),
+                    Some(tr("Preview image files directly in Grid View")),
+                    Self::render_switch(
+                        "pref-thumbs",
+                        s.show_image_thumbnails,
                         theme,
+                        |cx| {
+                            let cur = cx.global::<AppState>().settings.show_image_thumbnails;
+                            cx.global_mut::<AppState>().settings.show_image_thumbnails = !cur;
+                        },
+                        cx,
                     ),
-                ],
-                theme,
-            ))
+                    theme,
+                ),
+            ],
+            theme,
+        ))
     }
 
     fn render_general(&self, theme: &PrefsTheme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -478,7 +480,9 @@ impl PreferencesWindow {
                         theme,
                         |cx| {
                             let cur = cx.global::<AppState>().settings.always_use_location_entry;
-                            cx.global_mut::<AppState>().settings.always_use_location_entry = !cur;
+                            cx.global_mut::<AppState>()
+                                .settings
+                                .always_use_location_entry = !cur;
                         },
                         cx,
                     ),
@@ -493,7 +497,9 @@ impl PreferencesWindow {
                         theme,
                         |cx| {
                             let cur = cx.global::<AppState>().settings.confirm_delete_permanently;
-                            cx.global_mut::<AppState>().settings.confirm_delete_permanently = !cur;
+                            cx.global_mut::<AppState>()
+                                .settings
+                                .confirm_delete_permanently = !cur;
                         },
                         cx,
                     ),
@@ -539,7 +545,11 @@ impl PreferencesWindow {
                         visible,
                         theme,
                         move |cx| {
-                            let cur = cx.global::<AppState>().settings.quick_access.is_visible(item);
+                            let cur = cx
+                                .global::<AppState>()
+                                .settings
+                                .quick_access
+                                .is_visible(item);
                             cx.global_mut::<AppState>()
                                 .settings
                                 .quick_access
@@ -552,11 +562,11 @@ impl PreferencesWindow {
             })
             .collect();
 
-        div()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .child(Self::render_section(tr("Quick Access"), quick_rows, theme))
+        div().flex().flex_col().gap_5().child(Self::render_section(
+            tr("Quick Access"),
+            quick_rows,
+            theme,
+        ))
     }
 
     fn render_shortcuts(&self, theme: &PrefsTheme) -> impl IntoElement {
@@ -573,7 +583,10 @@ impl PreferencesWindow {
                     (tr("Main Menu"), "F10"),
                     (tr("Full Screen"), if is_mac { "⌃⌘F / F11" } else { "F11" }),
                     (tr("Preferences"), if is_mac { "⌘," } else { "Ctrl+," }),
-                    (tr("Keyboard Shortcuts"), if is_mac { "⌘/" } else { "Ctrl+?" }),
+                    (
+                        tr("Keyboard Shortcuts"),
+                        if is_mac { "⌘/" } else { "Ctrl+?" },
+                    ),
                     (tr("Help"), "F1"),
                     (tr("Quit"), if is_mac { "⌘Q" } else { "Ctrl+Q" }),
                 ],
@@ -595,8 +608,18 @@ impl PreferencesWindow {
                 &[
                     (tr("Grid View"), if is_mac { "⌘1" } else { "Ctrl+1" }),
                     (tr("List View"), if is_mac { "⌘2" } else { "Ctrl+2" }),
-                    (tr("Show Hidden Files"), if is_mac { "⌘H" } else { "Ctrl+H" }),
-                    (tr("Zoom In"), if is_mac { "⌘+ / ⌘=" } else { "Ctrl++ / Ctrl+=" }),
+                    (
+                        tr("Show Hidden Files"),
+                        if is_mac { "⌘H" } else { "Ctrl+H" },
+                    ),
+                    (
+                        tr("Zoom In"),
+                        if is_mac {
+                            "⌘+ / ⌘="
+                        } else {
+                            "Ctrl++ / Ctrl+="
+                        },
+                    ),
                     (tr("Zoom Out"), if is_mac { "⌘-" } else { "Ctrl+-" }),
                     (tr("Reset Zoom"), if is_mac { "⌘0" } else { "Ctrl+0" }),
                 ],
@@ -634,7 +657,10 @@ impl PreferencesWindow {
                             "Ctrl+Shift+Z / Ctrl+Y"
                         },
                     ),
-                    (tr("New Folder"), if is_mac { "⌘⇧N" } else { "Ctrl+Shift+N" }),
+                    (
+                        tr("New Folder"),
+                        if is_mac { "⌘⇧N" } else { "Ctrl+Shift+N" },
+                    ),
                     (tr("Rename"), "F2"),
                     (tr("Copy"), if is_mac { "⌘C" } else { "Ctrl+C" }),
                     (tr("Cut"), if is_mac { "⌘X" } else { "Ctrl+X" }),
@@ -645,11 +671,7 @@ impl PreferencesWindow {
                     (tr("Delete Permanently"), "Shift+Delete"),
                     (
                         tr("Properties"),
-                        if is_mac {
-                            "⌘I"
-                        } else {
-                            "Ctrl+I / Alt+Enter"
-                        },
+                        if is_mac { "⌘I" } else { "Ctrl+I / Alt+Enter" },
                     ),
                 ],
             ),
@@ -1016,9 +1038,7 @@ impl Render for PreferencesWindow {
                             PrefsTab::QuickAccess => {
                                 self.render_quick_access(&theme, cx).into_any_element()
                             }
-                            PrefsTab::Shortcuts => {
-                                self.render_shortcuts(&theme).into_any_element()
-                            }
+                            PrefsTab::Shortcuts => self.render_shortcuts(&theme).into_any_element(),
                             PrefsTab::Help => self.render_help(&theme).into_any_element(),
                         }),
                 ),

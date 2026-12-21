@@ -1,7 +1,7 @@
-#[cfg(target_os = "macos")]
-mod macos;
 #[cfg(not(target_os = "macos"))]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 
 use std::path::PathBuf;
 

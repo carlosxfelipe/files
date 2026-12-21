@@ -236,38 +236,33 @@ impl FilesWindow {
                             .size(sp(48.0))
                             .into_any_element()
                     };
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .child(icon_el)
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(sp(2.0))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(theme.text)
-                                        .child(header),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.text_secondary)
-                                        .child(format!("{} {}", tr("Size:"), size_lbl)),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(theme.text_secondary)
-                                        .child(format!("{} {}", tr("Last modified:"), mod_lbl)),
-                                ),
-                        )
+                    div().flex().items_center().gap_3().child(icon_el).child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(sp(2.0))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text)
+                                    .child(header),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_secondary)
+                                    .child(format!("{} {}", tr("Size:"), size_lbl)),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.text_secondary)
+                                    .child(format!("{} {}", tr("Last modified:"), mod_lbl)),
+                            ),
+                    )
                 };
 
                 let dest_dir_name = info
@@ -546,14 +541,9 @@ impl FilesWindow {
                                                     .size(sp(12.0))
                                                     .text_color(theme.text_secondary),
                                             )
-                                            .child(
-                                                div()
-                                                    .text_xs()
-                                                    .text_color(theme.text)
-                                                    .child(tr(
-                                                        "Select a new name for the destination",
-                                                    )),
-                                            ),
+                                            .child(div().text_xs().text_color(theme.text).child(
+                                                tr("Select a new name for the destination"),
+                                            )),
                                     )
                                     .when(rename_expanded, |d| {
                                         d.child(
@@ -608,14 +598,16 @@ impl FilesWindow {
                                     .gap_2()
                                     .when(rename_expanded, |d| d.opacity(0.45))
                                     .when(!rename_expanded, |d| {
-                                        d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                            if let Some(ModalDialog::Conflict(ref mut st)) =
-                                                this.modal
-                                            {
-                                                st.apply_to_all = !st.apply_to_all;
-                                                cx.notify();
-                                            }
-                                        }))
+                                        d.cursor_pointer().on_click(cx.listener(
+                                            |this, _, _, cx| {
+                                                if let Some(ModalDialog::Conflict(ref mut st)) =
+                                                    this.modal
+                                                {
+                                                    st.apply_to_all = !st.apply_to_all;
+                                                    cx.notify();
+                                                }
+                                            },
+                                        ))
                                     })
                                     .child(
                                         div()
@@ -645,12 +637,9 @@ impl FilesWindow {
                                             }),
                                     )
                                     .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.text)
-                                            .child(tr(
-                                                "Apply this action to all files and folders",
-                                            )),
+                                        div().text_xs().text_color(theme.text).child(tr(
+                                            "Apply this action to all files and folders",
+                                        )),
                                     ),
                             ),
                     )

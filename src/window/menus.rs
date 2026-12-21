@@ -147,9 +147,8 @@ mod macos_menu {
             "ctx-bg-sel-all" => Some("checkmark.square"),
             "ctx-bg-empty-trash" | "sb-ctx-trash-empty" => Some("trash.slash"),
             "ctx-open" | "sb-ctx-open" => Some("arrow.up.right.square"),
-            "ctx-open-tab" | "sb-ctx-new-tab" | "sb-ctx-mount-tab" | "pb-open-tab" | "mm-new-tab" => {
-                Some("plus.square.on.square")
-            }
+            "ctx-open-tab" | "sb-ctx-new-tab" | "sb-ctx-mount-tab" | "pb-open-tab"
+            | "mm-new-tab" => Some("plus.square.on.square"),
             "ctx-open-win" | "sb-ctx-new-win" | "pb-open-win" | "mm-new-win" => {
                 Some("macwindow.badge.plus")
             }
@@ -270,10 +269,11 @@ mod macos_menu {
                             NSControlStateValueOff
                         });
                     } else if let Some(sym) = sf_symbol_for_menu_id(id)
-                        && let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                            &NSString::from_str(sym),
-                            None,
-                        )
+                        && let Some(img) =
+                            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                                &NSString::from_str(sym),
+                                None,
+                            )
                     {
                         ns_item.setImage(Some(&img));
                         unsafe {
@@ -283,7 +283,8 @@ mod macos_menu {
                             ];
                             if responds {
                                 // NSMenuItemImageVisibilityVisible = 1 (required on macOS 26+/Tahoe).
-                                let _: () = msg_send![&*ns_item, setPreferredImageVisibility: 1isize];
+                                let _: () =
+                                    msg_send![&*ns_item, setPreferredImageVisibility: 1isize];
                             }
                         }
                     }
@@ -527,10 +528,10 @@ impl FilesWindow {
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(mut state) = this.popup_menu.take()
-                                    && let Some(MenuSpecItem::Action { callback, .. }) =
-                                        state.items.get_mut(idx).map(|slot| {
-                                            std::mem::replace(slot, MenuSpecItem::Divider)
-                                        })
+                                    && let Some(MenuSpecItem::Action { callback, .. }) = state
+                                        .items
+                                        .get_mut(idx)
+                                        .map(|slot| std::mem::replace(slot, MenuSpecItem::Divider))
                                 {
                                     callback(this, window, cx);
                                     cx.notify();
@@ -801,7 +802,9 @@ impl FilesWindow {
                 can_zoom_in,
                 false,
                 |this, _, cx| {
-                    let view = this.active().effective_view(&cx.global::<AppState>().settings);
+                    let view = this
+                        .active()
+                        .effective_view(&cx.global::<AppState>().settings);
                     let s = &mut cx.global_mut::<AppState>().settings;
                     match view {
                         ViewKind::Grid => s.grid_zoom_level = (s.grid_zoom_level + 1).min(4),
@@ -821,7 +824,9 @@ impl FilesWindow {
                 can_zoom_out,
                 false,
                 |this, _, cx| {
-                    let view = this.active().effective_view(&cx.global::<AppState>().settings);
+                    let view = this
+                        .active()
+                        .effective_view(&cx.global::<AppState>().settings);
                     let s = &mut cx.global_mut::<AppState>().settings;
                     match view {
                         ViewKind::Grid => s.grid_zoom_level = s.grid_zoom_level.saturating_sub(1),

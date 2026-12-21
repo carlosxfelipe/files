@@ -211,7 +211,12 @@ pub fn observe_system_colors(tx: async_channel::Sender<SystemAppearanceEvent>) {
     });
     let name = unsafe { NSSystemColorsDidChangeNotification };
     let observer = unsafe {
-        center.addObserverForName_object_queue_usingBlock(Some(name), None, Some(&main_queue), &block)
+        center.addObserverForName_object_queue_usingBlock(
+            Some(name),
+            None,
+            Some(&main_queue),
+            &block,
+        )
     };
     std::mem::forget(observer);
 }
@@ -246,13 +251,19 @@ pub fn observe_system_colors(tx: async_channel::Sender<SystemAppearanceEvent>) {
             if let Some(rest) = trimmed.strip_prefix("text-scaling-factor:") {
                 if let Some(scale) = parse_text_scale_factor(rest) {
                     set_cached_text_scale_factor(scale);
-                    if tx.try_send(SystemAppearanceEvent::TextScaleChanged).is_err() {
+                    if tx
+                        .try_send(SystemAppearanceEvent::TextScaleChanged)
+                        .is_err()
+                    {
                         break;
                     }
                 }
             } else if trimmed.starts_with("accent-color:") {
                 *ACCENT_RGB_CACHE.write() = Some(query_system_accent_rgb());
-                if tx.try_send(SystemAppearanceEvent::AccentColorChanged).is_err() {
+                if tx
+                    .try_send(SystemAppearanceEvent::AccentColorChanged)
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -275,11 +286,9 @@ impl AdwaitaTheme {
         raw_path: &'static str,
         custom_hex: Option<&str>,
     ) -> SharedString {
-        if raw_path.starts_with("adwaita/places/")
-            && raw_path != "adwaita/places/user-trash.svg"
-        {
-            if let Some(hex) = custom_hex
-                .filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+        if raw_path.starts_with("adwaita/places/") && raw_path != "adwaita/places/user-trash.svg" {
+            if let Some(hex) =
+                custom_hex.filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()))
             {
                 return SharedString::from(format!("themed/{hex}/{raw_path}"));
             }

@@ -61,7 +61,10 @@ impl FilesWindow {
         let selected = tab.selected_paths.clone();
         let (custom_icons, custom_colors) = {
             let ud = &cx.global::<AppState>().user_data;
-            (ud.custom_folder_icons.clone(), ud.custom_folder_colors.clone())
+            (
+                ud.custom_folder_icons.clone(),
+                ud.custom_folder_colors.clone(),
+            )
         };
 
         let current_dir = match &tab.place {
@@ -144,13 +147,7 @@ impl FilesWindow {
                     } else {
                         gpui::transparent_black()
                     })
-                    .hover(|s| {
-                        if is_selected {
-                            s
-                        } else {
-                            s.bg(theme.hover_bg)
-                        }
-                    })
+                    .hover(|s| if is_selected { s } else { s.bg(theme.hover_bg) })
                     .flex()
                     .items_center()
                     .gap_3()
@@ -181,9 +178,9 @@ impl FilesWindow {
                                 })
                             },
                         )
-                        .external_drag_payload(|dragged: &DraggedFiles, _, _| {
-                            external_drag_payload_for_files(dragged)
-                        })
+                        .external_drag_payload(
+                            |dragged: &DraggedFiles, _, _| external_drag_payload_for_files(dragged),
+                        )
                     })
                     .when(is_dir && !in_trash, |d| {
                         with_folder_drop(
@@ -223,17 +220,15 @@ impl FilesWindow {
                             .flex()
                             .items_center()
                             .gap_2p5()
-                            .child(
-                                if let Some((icon_src, contain)) = custom_or_app_icon {
-                                    let mut el = img(icon_src).size(sp(20.0));
-                                    if contain {
-                                        el = el.object_fit(gpui::ObjectFit::Contain);
-                                    }
-                                    el
-                                } else {
-                                    img(icon_path).size(sp(20.0))
-                                },
-                            )
+                            .child(if let Some((icon_src, contain)) = custom_or_app_icon {
+                                let mut el = img(icon_src).size(sp(20.0));
+                                if contain {
+                                    el = el.object_fit(gpui::ObjectFit::Contain);
+                                }
+                                el
+                            } else {
+                                img(icon_path).size(sp(20.0))
+                            })
                             .child(
                                 div()
                                     .text_sm()
@@ -280,7 +275,10 @@ impl FilesWindow {
                                 cx.stop_propagation();
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle_star_for_paths(std::slice::from_ref(&path_for_star), cx);
+                                this.toggle_star_for_paths(
+                                    std::slice::from_ref(&path_for_star),
+                                    cx,
+                                );
                             }))
                             .child(
                                 svg()
@@ -310,11 +308,7 @@ impl FilesWindow {
                 .gap_1()
                 .text_xs()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(if active {
-                    theme.text
-                } else {
-                    theme.text_muted
-                })
+                .text_color(if active { theme.text } else { theme.text_muted })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |_, _, _, cx| {
                     let s = &mut cx.global_mut::<AppState>().settings;

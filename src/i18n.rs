@@ -74,9 +74,9 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Full Screen" => Some("Tela cheia"),
             "Go" => Some("Ir"),
             "Grid" => Some("Grade"),
-            "Hardware-accelerated GPU UI framework used to render the entire interface." => {
-                Some("Framework de interface acelerado por GPU usado para renderizar toda a interface.")
-            }
+            "Hardware-accelerated GPU UI framework used to render the entire interface." => Some(
+                "Framework de interface acelerado por GPU usado para renderizar toda a interface.",
+            ),
             "Help" => Some("Ajuda"),
             "Items in Trash can be restored or permanently deleted." => {
                 Some("Itens na Lixeira podem ser restaurados ou excluídos permanentemente.")
@@ -85,7 +85,9 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Keyboard Shortcuts" => Some("Atalhos de teclado"),
             "Light" => Some("Claro"),
             "Memory-safe systems programming language powering file operations and native platform bindings." => {
-                Some("Linguagem de programação de sistemas segura em memória que alimenta operações de arquivos e integrações nativas.")
+                Some(
+                    "Linguagem de programação de sistemas segura em memória que alimenta operações de arquivos e integrações nativas.",
+                )
             }
             "Lowercase" => Some("minúsculas"),
             "List" => Some("Lista"),
@@ -120,7 +122,9 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "System" => Some("Sistema"),
             "Tabs" => Some("Abas"),
             "Tagged folders on macOS are starred automatically. Remove the tag in Finder to unstar." => {
-                Some("Pastas com etiqueta no macOS são favoritadas automaticamente. Remova a etiqueta no Finder para desfavoritar.")
+                Some(
+                    "Pastas com etiqueta no macOS são favoritadas automaticamente. Remova a etiqueta no Finder para desfavoritar.",
+                )
             }
             "Text Document" => Some("Documento de texto"),
             "Title Case" => Some("Iniciais"),
@@ -133,16 +137,24 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "selected" => Some("selecionados"),
             "Apply to All" => Some("Aplicar a Tudo"),
             "A folder named “%s” already exists in this location. Do you want to replace it with the one you’re copying?" => {
-                Some("Já existe uma pasta com o nome “%s” nesta localização. Deseja substituí-la pela pasta que você está copiando?")
+                Some(
+                    "Já existe uma pasta com o nome “%s” nesta localização. Deseja substituí-la pela pasta que você está copiando?",
+                )
             }
             "A folder named “%s” already exists in this location. Do you want to replace it with the one you’re moving?" => {
-                Some("Já existe uma pasta com o nome “%s” nesta localização. Deseja substituí-la pela pasta que você está movendo?")
+                Some(
+                    "Já existe uma pasta com o nome “%s” nesta localização. Deseja substituí-la pela pasta que você está movendo?",
+                )
             }
             "An item named “%s” already exists in this location. Do you want to replace it with the one you’re copying?" => {
-                Some("Já existe um item com o nome “%s” nesta localização. Deseja substituí-lo pelo item que você está copiando?")
+                Some(
+                    "Já existe um item com o nome “%s” nesta localização. Deseja substituí-lo pelo item que você está copiando?",
+                )
             }
             "An item named “%s” already exists in this location. Do you want to replace it with the one you’re moving?" => {
-                Some("Já existe um item com o nome “%s” nesta localização. Deseja substituí-lo pelo item que você está movendo?")
+                Some(
+                    "Já existe um item com o nome “%s” nesta localização. Deseja substituí-lo pelo item que você está movendo?",
+                )
             }
             _ => None,
         },
@@ -182,9 +194,9 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Full Screen" => Some("Pantalla completa"),
             "Go" => Some("Ir"),
             "Grid" => Some("Cuadrícula"),
-            "Hardware-accelerated GPU UI framework used to render the entire interface." => {
-                Some("Framework de interfaz acelerado por GPU usado para renderizar toda la interfaz.")
-            }
+            "Hardware-accelerated GPU UI framework used to render the entire interface." => Some(
+                "Framework de interfaz acelerado por GPU usado para renderizar toda la interfaz.",
+            ),
             "Help" => Some("Ayuda"),
             "Items in Trash can be restored or permanently deleted." => {
                 Some("Los elementos de la Papelera se pueden restaurar o eliminar permanentemente.")
@@ -193,7 +205,9 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Keyboard Shortcuts" => Some("Atajos de teclado"),
             "Light" => Some("Claro"),
             "Memory-safe systems programming language powering file operations and native platform bindings." => {
-                Some("Lenguaje de programación de sistemas seguro en memoria que impulsa las operaciones de archivos y los enlaces nativos de plataforma.")
+                Some(
+                    "Lenguaje de programación de sistemas seguro en memoria que impulsa las operaciones de archivos y los enlaces nativos de plataforma.",
+                )
             }
             "Lowercase" => Some("minúsculas"),
             "List" => Some("Lista"),
@@ -228,7 +242,9 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "System" => Some("Sistema"),
             "Tabs" => Some("Pestañas"),
             "Tagged folders on macOS are starred automatically. Remove the tag in Finder to unstar." => {
-                Some("Las carpetas con etiqueta en macOS se destacan automáticamente. Quita la etiqueta en Finder para quitar la estrella.")
+                Some(
+                    "Las carpetas con etiqueta en macOS se destacan automáticamente. Quita la etiqueta en Finder para quitar la estrella.",
+                )
             }
             "Text Document" => Some("Documento de texto"),
             "Title Case" => Some("Iniciais"),
@@ -241,16 +257,24 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "selected" => Some("seleccionados"),
             "Apply to All" => Some("Aplicar a todo"),
             "A folder named “%s” already exists in this location. Do you want to replace it with the one you’re copying?" => {
-                Some("Ya existe una carpeta llamada “%s” en esta ubicación. ¿Deseas reemplazarla por la que estás copiando?")
+                Some(
+                    "Ya existe una carpeta llamada “%s” en esta ubicación. ¿Deseas reemplazarla por la que estás copiando?",
+                )
             }
             "A folder named “%s” already exists in this location. Do you want to replace it with the one you’re moving?" => {
-                Some("Ya existe una carpeta llamada “%s” en esta ubicación. ¿Deseas reemplazarla por la que estás moviendo?")
+                Some(
+                    "Ya existe una carpeta llamada “%s” en esta ubicación. ¿Deseas reemplazarla por la que estás moviendo?",
+                )
             }
             "An item named “%s” already exists in this location. Do you want to replace it with the one you’re copying?" => {
-                Some("Ya existe un elemento llamado “%s” en esta ubicación. ¿Deseas reemplazarlo por el que estás copiando?")
+                Some(
+                    "Ya existe un elemento llamado “%s” en esta ubicación. ¿Deseas reemplazarlo por el que estás copiando?",
+                )
             }
             "An item named “%s” already exists in this location. Do you want to replace it with the one you’re moving?" => {
-                Some("Ya existe un elemento llamado “%s” en esta ubicación. ¿Deseas reemplazarlo por el que estás moviendo?")
+                Some(
+                    "Ya existe un elemento llamado “%s” en esta ubicación. ¿Deseas reemplazarlo por el que estás moviendo?",
+                )
             }
             _ => None,
         },
@@ -296,7 +320,10 @@ fn resolve_active_locale() -> Option<String> {
 
 fn normalize_locale(raw: &str) -> String {
     let without_encoding = raw.split('.').next().unwrap_or(raw);
-    let without_mod = without_encoding.split('@').next().unwrap_or(without_encoding);
+    let without_mod = without_encoding
+        .split('@')
+        .next()
+        .unwrap_or(without_encoding);
     without_mod.trim().replace('-', "_")
 }
 
@@ -349,7 +376,10 @@ mod tests {
 
     #[test]
     fn generated_po_lookup_works_for_pt_br() {
-        assert_eq!(translate_for_locale("pt_BR", "Preferences"), Some("Preferências"));
+        assert_eq!(
+            translate_for_locale("pt_BR", "Preferences"),
+            Some("Preferências")
+        );
         assert_eq!(translate_for_locale("pt_BR", "Home"), Some("Pasta pessoal"));
         assert_eq!(translate_for_locale("pt_BR", "Copy"), Some("Copiar"));
         assert_eq!(translate_for_locale("pt_BR", "Duplicate"), Some("Duplicar"));
@@ -361,7 +391,10 @@ mod tests {
     fn translations_work_for_es_and_en_fallback() {
         assert_eq!(translate_for_locale("es_ES", "Duplicate"), Some("Duplicar"));
         assert_eq!(translate_for_locale("es_ES", "Pictures"), Some("Imágenes"));
-        assert_eq!(translate_for_locale("es_ES", "Locations"), Some("Ubicaciones"));
+        assert_eq!(
+            translate_for_locale("es_ES", "Locations"),
+            Some("Ubicaciones")
+        );
         assert_eq!(translate_for_locale("es_ES", "Copy"), Some("Copiar"));
         assert_eq!(strip_mnemonic_static("_Duplicate"), "Duplicate");
     }

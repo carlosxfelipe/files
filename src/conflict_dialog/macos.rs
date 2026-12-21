@@ -182,8 +182,14 @@ fn build_conflict_dialog(mtm: MainThreadMarker) -> NativeConflictDialog {
 
     let icon_view = NSImageView::new(mtm);
     icon_view.setTranslatesAutoresizingMaskIntoConstraints(false);
-    icon_view.widthAnchor().constraintEqualToConstant(48.0).setActive(true);
-    icon_view.heightAnchor().constraintEqualToConstant(48.0).setActive(true);
+    icon_view
+        .widthAnchor()
+        .constraintEqualToConstant(48.0)
+        .setActive(true);
+    icon_view
+        .heightAnchor()
+        .constraintEqualToConstant(48.0)
+        .setActive(true);
 
     let message_label = NSTextField::wrappingLabelWithString(&NSString::from_str(""), mtm);
     message_label.setFont(Some(&NSFont::systemFontOfSize(13.0)));
@@ -389,14 +395,16 @@ pub fn open_native_conflict_dialog(
         dlg.apply_all_checkbox.setState(NSControlStateValueOff);
         dlg.skip_btn.setTitle(&NSString::from_str(&tr("Skip")));
         dlg.stop_btn.setTitle(&NSString::from_str(&tr("Stop")));
-        dlg.replace_btn.setTitle(&NSString::from_str(&tr("Replace")));
+        dlg.replace_btn
+            .setTitle(&NSString::from_str(&tr("Replace")));
 
         dlg.pending_callback = Some(Box::new(on_resolve));
 
         if let Some(cv) = dlg.window.contentView() {
             cv.layoutSubtreeIfNeeded();
             let fitting = cv.fittingSize();
-            dlg.window.setContentSize(NSSize::new(450.0, fitting.height));
+            dlg.window
+                .setContentSize(NSSize::new(450.0, fitting.height));
         }
         dlg.window.center();
         dlg.window.clone()

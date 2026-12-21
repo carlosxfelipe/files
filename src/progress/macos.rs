@@ -6,8 +6,8 @@ use objc2::{MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSBackingStoreType, NSColor, NSFont, NSLayoutAttribute, NSProgressIndicator,
-    NSProgressIndicatorStyle, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation,
-    NSWindow, NSWindowStyleMask,
+    NSProgressIndicatorStyle, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -164,7 +164,10 @@ pub fn update_transfer_progress(p: &TransferProgress, scheme: ColorScheme) {
             format!("{verb}…")
         } else if p.total_items > 1 {
             let item_num = (p.done_items + 1).min(p.total_items);
-            format!("{verb} \"{}\" ({item_num} / {})", p.current_name, p.total_items)
+            format!(
+                "{verb} \"{}\" ({item_num} / {})",
+                p.current_name, p.total_items
+            )
         } else {
             format!("{verb} \"{}\"", p.current_name)
         };
@@ -189,10 +192,10 @@ pub fn update_transfer_progress(p: &TransferProgress, scheme: ColorScheme) {
         } else {
             format!("{} / {}", p.done_items, p.total_items)
         };
-        win.detail_label.setStringValue(&NSString::from_str(&detail));
+        win.detail_label
+            .setStringValue(&NSString::from_str(&detail));
 
-        if !win.shown
-            && (win.started_at.elapsed().as_millis() >= 150 || p.total_bytes > 5_000_000)
+        if !win.shown && (win.started_at.elapsed().as_millis() >= 150 || p.total_bytes > 5_000_000)
         {
             win.shown = true;
             win.window.makeKeyAndOrderFront(None);

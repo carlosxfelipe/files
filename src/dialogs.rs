@@ -36,7 +36,9 @@ impl AboutWindow {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        if ks.key == "escape" || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w") {
+        if ks.key == "escape"
+            || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w")
+        {
             window.remove_window();
         }
     }
@@ -138,7 +140,10 @@ fn hide_min_zoom_traffic_lights(window: &mut Window) {
         // SAFETY: GPUI's AppKitWindowHandle.ns_view points to a valid NSView on the main thread.
         let ns_view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
         if let Some(ns_window) = ns_view.window() {
-            for btn_kind in [NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+            for btn_kind in [
+                NSWindowButton::MiniaturizeButton,
+                NSWindowButton::ZoomButton,
+            ] {
                 if let Some(btn) = ns_window.standardWindowButton(btn_kind) {
                     btn.setHidden(true);
                 }
@@ -193,7 +198,9 @@ impl PropertiesWindow {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
         let ks = &event.keystroke;
-        if ks.key == "escape" || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w") {
+        if ks.key == "escape"
+            || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w")
+        {
             window.remove_window();
         }
     }
@@ -273,7 +280,8 @@ impl PropertiesWindow {
 
     fn apply_custom_image_path(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if !is_supported_custom_icon_image(&path) {
-            self.icon_error = Some(tr("You can only use local images as custom icons.").to_string());
+            self.icon_error =
+                Some(tr("You can only use local images as custom icons.").to_string());
             cx.notify();
             return;
         }
@@ -393,7 +401,10 @@ impl Render for PropertiesWindow {
                 } else if let Some(ref cached) = self.cached_icon_png {
                     (cached.clone().into(), true)
                 } else {
-                    (theme.themed_icon_path(entry.adwaita_icon_path()).into(), false)
+                    (
+                        theme.themed_icon_path(entry.adwaita_icon_path()).into(),
+                        false,
+                    )
                 }
             }
         };
@@ -424,19 +435,8 @@ impl Render for PropertiesWindow {
             if !first {
                 r = r.border_t_1().border_color(theme.subtle_border);
             }
-            r.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_muted)
-                    .child(label),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(theme.text)
-                    .truncate()
-                    .child(val),
-            )
+            r.child(div().text_xs().text_color(theme.text_muted).child(label))
+                .child(div().text_sm().text_color(theme.text).truncate().child(val))
         };
 
         div()
@@ -1037,4 +1037,3 @@ impl Render for PropertiesWindow {
             )
     }
 }
-

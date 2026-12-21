@@ -45,7 +45,10 @@ impl DirWatcher {
                 ident: dir_fd as usize,
                 filter: libc::EVFILT_VNODE,
                 flags: libc::EV_ADD | libc::EV_CLEAR,
-                fflags: libc::NOTE_WRITE | libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_ATTRIB,
+                fflags: libc::NOTE_WRITE
+                    | libc::NOTE_DELETE
+                    | libc::NOTE_RENAME
+                    | libc::NOTE_ATTRIB,
                 data: 0,
                 udata: std::ptr::null_mut(),
             },

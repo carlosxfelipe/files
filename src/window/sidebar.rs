@@ -197,7 +197,13 @@ impl FilesWindow {
                         .items_center()
                         .gap_2p5()
                         .min_w_0()
-                        .child(svg().path(icon).size(sp(15.0)).flex_shrink_0().text_color(icon_color))
+                        .child(
+                            svg()
+                                .path(icon)
+                                .size(sp(15.0))
+                                .flex_shrink_0()
+                                .text_color(icon_color),
+                        )
                         .child(
                             div()
                                 .text_sm()
@@ -257,18 +263,16 @@ impl FilesWindow {
             .border_color(if resizing { theme.accent } else { theme.border })
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .h(top_pad)
-                    .flex_shrink_0()
-                    .on_mouse_down(MouseButton::Left, |event, window, _| {
-                        if event.click_count >= 2 {
-                            window.zoom_window();
-                        } else {
-                            window.start_window_move();
-                        }
-                    }),
-            )
+            .child(div().h(top_pad).flex_shrink_0().on_mouse_down(
+                MouseButton::Left,
+                |event, window, _| {
+                    if event.click_count >= 2 {
+                        window.zoom_window();
+                    } else {
+                        window.start_window_move();
+                    }
+                },
+            ))
             .child(
                 div()
                     .id("sidebar-scroll")
@@ -289,14 +293,11 @@ impl FilesWindow {
                                 .text_color(theme.text_muted)
                                 .child(tr("Quick Access")),
                         )
-                        .children(
-                            places
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, (icon, label, target))| {
-                                    place_row("sb-place", i, icon, label, target, None, cx)
-                                }),
-                        )
+                        .children(places.into_iter().enumerate().map(
+                            |(i, (icon, label, target))| {
+                                place_row("sb-place", i, icon, label, target, None, cx)
+                            },
+                        ))
                     })
                     .when(has_bookmarks, |d| {
                         d.when(has_places, |d| {
@@ -330,15 +331,15 @@ impl FilesWindow {
                             d.child(div().mx_3().my_1p5().h(px(1.0)).bg(theme.subtle_border))
                         })
                         .child(
-                                div()
-                                    .mt_1()
-                                    .mb_1()
-                                    .px_4()
-                                    .text_xs()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme.text_muted)
-                                    .child(tr("Locations")),
-                            )
+                            div()
+                                .mt_1()
+                                .mb_1()
+                                .px_4()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.text_muted)
+                                .child(tr("Locations")),
+                        )
                         .children(self.volumes.iter().enumerate().map(|(i, vol)| {
                             let vol_name = vol.name.clone();
                             let Some(mp) = vol.mount_point.clone() else {
@@ -347,8 +348,8 @@ impl FilesWindow {
                                 let dev_click = dev.clone();
                                 let dev_mid = dev.clone();
                                 let dev_ctx = dev;
-                                let size_label = (vol.total_bytes > 0)
-                                    .then(|| format_size(vol.total_bytes));
+                                let size_label =
+                                    (vol.total_bytes > 0).then(|| format_size(vol.total_bytes));
 
                                 return div()
                                     .id(("sb-vol-unmounted", i))
@@ -379,7 +380,10 @@ impl FilesWindow {
                                     .on_mouse_down(
                                         MouseButton::Right,
                                         cx.listener(
-                                            move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                            move |this,
+                                                  event: &gpui::MouseDownEvent,
+                                                  window,
+                                                  cx| {
                                                 cx.stop_propagation();
                                                 this.focus_handle.focus(window, cx);
                                                 if !dev_ctx.is_empty() {
@@ -478,21 +482,23 @@ impl FilesWindow {
                                 )
                                 .on_mouse_down(
                                     MouseButton::Right,
-                                    cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                                        cx.stop_propagation();
-                                        this.focus_handle.focus(window, cx);
-                                        this.open_sidebar_menu(
-                                            SidebarMenuState {
-                                                position: event.position,
-                                                place: target_ctx.clone(),
-                                                is_bookmark: false,
-                                                is_volume: true,
-                                                bookmark_name: None,
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    }),
+                                    cx.listener(
+                                        move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                            cx.stop_propagation();
+                                            this.focus_handle.focus(window, cx);
+                                            this.open_sidebar_menu(
+                                                SidebarMenuState {
+                                                    position: event.position,
+                                                    place: target_ctx.clone(),
+                                                    is_bookmark: false,
+                                                    is_volume: true,
+                                                    bookmark_name: None,
+                                                },
+                                                window,
+                                                cx,
+                                            );
+                                        },
+                                    ),
                                 )
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.focus_handle.focus(window, cx);
@@ -501,99 +507,99 @@ impl FilesWindow {
                             with_folder_drop(
                                 vol_row,
                                 vol_drop_exec,
-                                move |style| style.bg(vol_accent.opacity(0.20)).border_color(vol_accent),
+                                move |style| {
+                                    style.bg(vol_accent.opacity(0.20)).border_color(vol_accent)
+                                },
                                 cx,
                             )
                             .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .justify_between()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .flex()
-                                                .items_center()
-                                                .gap_2p5()
-                                                .min_w_0()
-                                                .child(
-                                                    svg()
-                                                        .path("icons/drive.svg")
-                                                        .size(sp(15.0))
-                                                        .flex_shrink_0()
-                                                        .text_color(theme.text_secondary),
-                                                )
-                                                .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2p5()
+                                            .min_w_0()
+                                            .child(
+                                                svg()
+                                                    .path("icons/drive.svg")
+                                                    .size(sp(15.0))
+                                                    .flex_shrink_0()
+                                                    .text_color(theme.text_secondary),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(theme.text_secondary)
+                                                    .truncate()
+                                                    .child(vol_name),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .whitespace_nowrap()
+                                                    .text_xs()
+                                                    .text_color(theme.text_muted)
+                                                    .child(free_label),
+                                            )
+                                            .when_some(vol_eject, |d, eject_path| {
+                                                d.child(
                                                     div()
-                                                        .text_sm()
-                                                        .text_color(theme.text_secondary)
-                                                        .truncate()
-                                                        .child(vol_name),
-                                                ),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .flex()
-                                                .items_center()
-                                                .gap_1()
-                                                .child(
-                                                    div()
-                                                        .whitespace_nowrap()
-                                                        .text_xs()
-                                                        .text_color(theme.text_muted)
-                                                        .child(free_label),
+                                                        .id(("sb-vol-eject", i))
+                                                        .cursor_pointer()
+                                                        .p(sp(2.0))
+                                                        .rounded_sm()
+                                                        .hover(|s| s.bg(theme.hover_bg))
+                                                        .on_mouse_down(
+                                                            MouseButton::Left,
+                                                            |_, _, cx| cx.stop_propagation(),
+                                                        )
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                this.eject_volume(
+                                                                    eject_path.clone(),
+                                                                    cx,
+                                                                );
+                                                            },
+                                                        ))
+                                                        .child(
+                                                            svg()
+                                                                .path("icons/eject.svg")
+                                                                .size(sp(15.0))
+                                                                .text_color(theme.text_muted),
+                                                        ),
                                                 )
-                                                .when_some(vol_eject, |d, eject_path| {
-                                                    d.child(
-                                                        div()
-                                                            .id(("sb-vol-eject", i))
-                                                            .cursor_pointer()
-                                                            .p(sp(2.0))
-                                                            .rounded_sm()
-                                                            .hover(|s| s.bg(theme.hover_bg))
-                                                            .on_mouse_down(
-                                                                MouseButton::Left,
-                                                                |_, _, cx| cx.stop_propagation(),
-                                                            )
-                                                            .on_click(cx.listener(
-                                                                move |this, _, _, cx| {
-                                                                    this.eject_volume(
-                                                                        eject_path.clone(),
-                                                                        cx,
-                                                                    );
-                                                                },
-                                                            ))
-                                                            .child(
-                                                                svg()
-                                                                    .path("icons/eject.svg")
-                                                                    .size(sp(15.0))
-                                                                    .text_color(theme.text_muted),
-                                                            ),
-                                                    )
-                                                }),
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .h(sp(3.0))
+                                    .w_full()
+                                    .rounded_full()
+                                    .bg(theme.text.opacity(0.10))
+                                    .overflow_hidden()
+                                    .child(
+                                        div().h_full().w(gpui::relative(ratio)).rounded_full().bg(
+                                            if ratio > 0.9 {
+                                                theme.warning
+                                            } else {
+                                                theme.accent
+                                            },
                                         ),
-                                )
-                                .child(
-                                    div()
-                                        .h(sp(3.0))
-                                        .w_full()
-                                        .rounded_full()
-                                        .bg(theme.text.opacity(0.10))
-                                        .overflow_hidden()
-                                        .child(
-                                            div()
-                                                .h_full()
-                                                .w(gpui::relative(ratio))
-                                                .rounded_full()
-                                                .bg(if ratio > 0.9 {
-                                                    theme.warning
-                                                } else {
-                                                    theme.accent
-                                                }),
-                                        ),
-                                )
-                                .into_any_element()
+                                    ),
+                            )
+                            .into_any_element()
                         }))
                     }),
             )

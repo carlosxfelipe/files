@@ -213,13 +213,12 @@ pub fn apply_window_text_scale(window: &mut gpui::Window, _cx: &App) {
         let factor = if is_wayland {
             current
         } else {
-            let baseline = if std::env::var_os("GPUI_X11_SCALE_FACTOR")
-                .is_some_and(|v| !v.is_empty())
-            {
-                1.0
-            } else {
-                crate::theme::initial_text_scale_factor()
-            };
+            let baseline =
+                if std::env::var_os("GPUI_X11_SCALE_FACTOR").is_some_and(|v| !v.is_empty()) {
+                    1.0
+                } else {
+                    crate::theme::initial_text_scale_factor()
+                };
             (current / baseline).clamp(0.4, 3.0)
         };
         let target_rem = 16.0 * factor;
@@ -314,20 +313,18 @@ pub fn spawn_new_window(initial_place: PlaceKind, select_path: Option<PathBuf>, 
         apply_window_text_scale(window, cx);
         cx.new(|cx| FilesWindow::new(win_id, initial_place, select_path, window, cx))
     });
-    cx.spawn(async move |cx| {
-        match task.await {
-            Ok(handle) => {
-                let _ = cx.update(|cx| {
-                    if let Ok(entity) = handle.update(cx, |_, _, cx| cx.entity().downgrade()) {
-                        let state = cx.global_mut::<AppState>();
-                        state.prune_windows();
-                        state.windows.push(entity);
-                    }
-                });
-            }
-            Err(err) => {
-                eprintln!("files: failed to open window: {err:#}");
-            }
+    cx.spawn(async move |cx| match task.await {
+        Ok(handle) => {
+            let _ = cx.update(|cx| {
+                if let Ok(entity) = handle.update(cx, |_, _, cx| cx.entity().downgrade()) {
+                    let state = cx.global_mut::<AppState>();
+                    state.prune_windows();
+                    state.windows.push(entity);
+                }
+            });
+        }
+        Err(err) => {
+            eprintln!("files: failed to open window: {err:#}");
         }
     })
     .detach();
@@ -406,7 +403,11 @@ pub fn open_properties_window(
     cx: &mut App,
 ) {
     let key = entry.path.clone();
-    if let Some(handle) = cx.global::<AppState>().properties_windows.get(&key).cloned()
+    if let Some(handle) = cx
+        .global::<AppState>()
+        .properties_windows
+        .get(&key)
+        .cloned()
         && handle
             .update(cx, |_, window, _| {
                 activate_and_deminiaturize(window);
@@ -435,7 +436,9 @@ pub fn open_properties_window(
         move |window, cx| {
             window.set_window_title(&title);
             apply_window_text_scale(window, cx);
-            cx.new(|cx| crate::dialogs::PropertiesWindow::new(entry, Some(parent_window), window, cx))
+            cx.new(|cx| {
+                crate::dialogs::PropertiesWindow::new(entry, Some(parent_window), window, cx)
+            })
         },
     );
     cx.spawn(async move |cx| {
@@ -461,7 +464,11 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("alt-left", GoBack, Some("FilesWindow")),
         KeyBinding::new("alt-right", GoForward, Some("FilesWindow")),
         KeyBinding::new("alt-up", GoUp, Some("FilesWindow")),
-        KeyBinding::new("shift-delete", DeletePermanentlySelected, Some("FilesWindow")),
+        KeyBinding::new(
+            "shift-delete",
+            DeletePermanentlySelected,
+            Some("FilesWindow"),
+        ),
         KeyBinding::new("ctrl-tab", NextTab, Some("FilesWindow")),
         KeyBinding::new("ctrl-shift-tab", PrevTab, Some("FilesWindow")),
         KeyBinding::new("ctrl-pagedown", NextTab, Some("FilesWindow")),
@@ -487,11 +494,19 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("cmd-c", CopySelected, Some("FilesWindow && !TextInput")),
         KeyBinding::new("cmd-x", CutSelected, Some("FilesWindow && !TextInput")),
         KeyBinding::new("cmd-v", PasteClipboard, Some("FilesWindow && !TextInput")),
-        KeyBinding::new("cmd-d", DuplicateSelected, Some("FilesWindow && !TextInput")),
+        KeyBinding::new(
+            "cmd-d",
+            DuplicateSelected,
+            Some("FilesWindow && !TextInput"),
+        ),
         KeyBinding::new("cmd-z", UndoAction, Some("FilesWindow && !TextInput")),
         KeyBinding::new("cmd-shift-z", RedoAction, Some("FilesWindow && !TextInput")),
         KeyBinding::new("cmd-a", SelectAllItems, Some("FilesWindow && !TextInput")),
-        KeyBinding::new("cmd-backspace", TrashSelected, Some("FilesWindow && !TextInput")),
+        KeyBinding::new(
+            "cmd-backspace",
+            TrashSelected,
+            Some("FilesWindow && !TextInput"),
+        ),
         KeyBinding::new("cmd-i", ShowProperties, Some("FilesWindow")),
         KeyBinding::new("cmd-[", GoBack, Some("FilesWindow")),
         KeyBinding::new("cmd-]", GoForward, Some("FilesWindow")),
@@ -524,9 +539,17 @@ pub fn register_keybindings(cx: &mut App) {
         KeyBinding::new("ctrl-c", CopySelected, Some("FilesWindow && !TextInput")),
         KeyBinding::new("ctrl-x", CutSelected, Some("FilesWindow && !TextInput")),
         KeyBinding::new("ctrl-v", PasteClipboard, Some("FilesWindow && !TextInput")),
-        KeyBinding::new("ctrl-d", DuplicateSelected, Some("FilesWindow && !TextInput")),
+        KeyBinding::new(
+            "ctrl-d",
+            DuplicateSelected,
+            Some("FilesWindow && !TextInput"),
+        ),
         KeyBinding::new("ctrl-z", UndoAction, Some("FilesWindow && !TextInput")),
-        KeyBinding::new("ctrl-shift-z", RedoAction, Some("FilesWindow && !TextInput")),
+        KeyBinding::new(
+            "ctrl-shift-z",
+            RedoAction,
+            Some("FilesWindow && !TextInput"),
+        ),
         KeyBinding::new("ctrl-y", RedoAction, Some("FilesWindow && !TextInput")),
         KeyBinding::new("ctrl-a", SelectAllItems, Some("FilesWindow && !TextInput")),
         KeyBinding::new("delete", TrashSelected, Some("FilesWindow && !TextInput")),

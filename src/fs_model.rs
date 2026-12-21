@@ -361,7 +361,9 @@ impl FileEntry {
 
         match ext.as_str() {
             "html" | "htm" | "xhtml" | "xml" => "adwaita/mimetypes/text-html.svg",
-            "csv" | "xls" | "xlsx" | "ods" | "numbers" => "adwaita/mimetypes/x-office-spreadsheet.svg",
+            "csv" | "xls" | "xlsx" | "ods" | "numbers" => {
+                "adwaita/mimetypes/x-office-spreadsheet.svg"
+            }
             "ppt" | "pptx" | "odp" | "key" => "adwaita/mimetypes/x-office-presentation.svg",
             "pdf" | "doc" | "docx" | "odt" | "rtf" | "epub" | "pages" => {
                 "adwaita/mimetypes/x-office-document.svg"
@@ -394,7 +396,11 @@ impl FileEntry {
         if let Some(ext) = self.path.extension().and_then(|e| e.to_str())
             && !ext.is_empty()
         {
-            return format!("{} (.{})", self.category.type_label(), ext.to_ascii_uppercase());
+            return format!(
+                "{} (.{})",
+                self.category.type_label(),
+                ext.to_ascii_uppercase()
+            );
         }
         self.category.type_label().to_string()
     }
@@ -582,7 +588,10 @@ pub fn load_place_entries(
     }
 }
 
-fn load_directory_entries(dir: &Path, starred: &HashSet<PathBuf>) -> Result<Vec<FileEntry>, String> {
+fn load_directory_entries(
+    dir: &Path,
+    starred: &HashSet<PathBuf>,
+) -> Result<Vec<FileEntry>, String> {
     let rd = fs::read_dir(dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     let mut out = Vec::new();
     for item in rd.flatten() {
@@ -670,7 +679,10 @@ pub fn sort_and_filter_entries(
 
         let ord = match sort_by {
             SortBy::Name => natural_cmp(&a.name, &b.name),
-            SortBy::Size => a.size.cmp(&b.size).then_with(|| natural_cmp(&a.name, &b.name)),
+            SortBy::Size => a
+                .size
+                .cmp(&b.size)
+                .then_with(|| natural_cmp(&a.name, &b.name)),
             SortBy::Type => a
                 .type_description()
                 .to_ascii_lowercase()
@@ -1167,15 +1179,13 @@ fn parse_diskutil_plist_unmounted(xml: &str, mounted_devices: &HashSet<String>) 
                 };
 
                 if valid {
-                    let display = vol_name
-                        .map(ToOwned::to_owned)
-                        .unwrap_or_else(|| {
-                            if frame.size > 0 {
-                                format!("{} ({})", format_size(frame.size), dev_id)
-                            } else {
-                                dev_id.clone()
-                            }
-                        });
+                    let display = vol_name.map(ToOwned::to_owned).unwrap_or_else(|| {
+                        if frame.size > 0 {
+                            format!("{} ({})", format_size(frame.size), dev_id)
+                        } else {
+                            dev_id.clone()
+                        }
+                    });
                     out.push(VolumeInfo {
                         name: display,
                         mount_point: None,
@@ -1249,9 +1259,8 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
 
         let s = mp.to_string_lossy();
         #[cfg(target_os = "macos")]
-        let skip_mount = s.starts_with("/System/Volumes")
-            || s.starts_with("/private")
-            || s.starts_with("/dev");
+        let skip_mount =
+            s.starts_with("/System/Volumes") || s.starts_with("/private") || s.starts_with("/dev");
         #[cfg(target_os = "linux")]
         let skip_mount = s.starts_with("/proc")
             || s.starts_with("/sys")

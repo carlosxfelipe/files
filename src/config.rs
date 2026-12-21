@@ -590,13 +590,10 @@ pub struct StandardDirs {
 pub fn standard_dirs() -> StandardDirs {
     let cached = cached_user_dirs();
     let check = |p: &Option<PathBuf>, fallback: &str| -> Option<PathBuf> {
-        p.as_ref()
-            .filter(|d| d.exists())
-            .cloned()
-            .or_else(|| {
-                let fb = cached.home.join(fallback);
-                fb.exists().then_some(fb)
-            })
+        p.as_ref().filter(|d| d.exists()).cloned().or_else(|| {
+            let fb = cached.home.join(fallback);
+            fb.exists().then_some(fb)
+        })
     };
     StandardDirs {
         desktop: check(&cached.desktop, "Desktop"),
@@ -615,7 +612,8 @@ mod tests {
 
     #[test]
     fn quick_access_defaults_all_visible_and_roundtrips() {
-        let mut settings: Settings = serde_json::from_str("{}").expect("deserialize empty settings");
+        let mut settings: Settings =
+            serde_json::from_str("{}").expect("deserialize empty settings");
         for item in QuickAccessItem::ALL {
             assert!(settings.quick_access.is_visible(item));
         }
@@ -623,8 +621,14 @@ mod tests {
         settings
             .quick_access
             .set_visible(QuickAccessItem::Applications, false);
-        settings.quick_access.set_visible(QuickAccessItem::Videos, false);
-        assert!(!settings.quick_access.is_visible(QuickAccessItem::Applications));
+        settings
+            .quick_access
+            .set_visible(QuickAccessItem::Videos, false);
+        assert!(
+            !settings
+                .quick_access
+                .is_visible(QuickAccessItem::Applications)
+        );
         assert!(!settings.quick_access.is_visible(QuickAccessItem::Videos));
 
         let json = serde_json::to_string(&settings).expect("serialize settings");

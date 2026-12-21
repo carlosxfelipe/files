@@ -10,8 +10,8 @@ use crate::config::{ViewKind, home_dir};
 use crate::fs_model::{PlaceKind, format_size};
 use crate::i18n::tr;
 
-use super::{FilesWindow, with_folder_drop};
 use super::dialogs::{ConfirmKind, ModalDialog};
+use super::{FilesWindow, with_folder_drop};
 
 pub(crate) fn client_tiling(window: &Window) -> Option<Tiling> {
     match window.window_decorations() {
@@ -29,9 +29,21 @@ pub(crate) fn client_corner_radii(window: &Window) -> Corners<Pixels> {
             let r = px(12.0);
             Corners {
                 top_left: if !tiling.top && !tiling.left { r } else { zero },
-                top_right: if !tiling.top && !tiling.right { r } else { zero },
-                bottom_left: if !tiling.bottom && !tiling.left { r } else { zero },
-                bottom_right: if !tiling.bottom && !tiling.right { r } else { zero },
+                top_right: if !tiling.top && !tiling.right {
+                    r
+                } else {
+                    zero
+                },
+                bottom_left: if !tiling.bottom && !tiling.left {
+                    r
+                } else {
+                    zero
+                },
+                bottom_right: if !tiling.bottom && !tiling.right {
+                    r
+                } else {
+                    zero
+                },
             }
         }
         None => Corners::all(zero),
@@ -91,7 +103,11 @@ pub(crate) fn render_window_control_buttons(
 ) -> Vec<AnyElement> {
     let controls = window.window_controls();
     let is_maximized = window.is_maximized();
-    let win_icon_size = sp(if cfg!(target_os = "macos") { 14.0 } else { 15.0 });
+    let win_icon_size = sp(if cfg!(target_os = "macos") {
+        14.0
+    } else {
+        15.0
+    });
     let win_btn = |id: &'static str, icon_path: &'static str| {
         div()
             .id(id)
@@ -174,75 +190,102 @@ pub(crate) fn render_resize_handles(tiling: Tiling) -> Vec<AnyElement> {
     }
     if !tiling.bottom {
         handles.push(
-            make_handle("win-resize-b", ResizeEdge::Bottom, CursorStyle::ResizeUpDown)
-                .bottom_0()
-                .left(corner_size)
-                .right(corner_size)
-                .h(edge_size)
-                .into_any_element(),
+            make_handle(
+                "win-resize-b",
+                ResizeEdge::Bottom,
+                CursorStyle::ResizeUpDown,
+            )
+            .bottom_0()
+            .left(corner_size)
+            .right(corner_size)
+            .h(edge_size)
+            .into_any_element(),
         );
     }
     if !tiling.left {
         handles.push(
-            make_handle("win-resize-l", ResizeEdge::Left, CursorStyle::ResizeLeftRight)
-                .left_0()
-                .top(corner_size)
-                .bottom(corner_size)
-                .w(edge_size)
-                .into_any_element(),
+            make_handle(
+                "win-resize-l",
+                ResizeEdge::Left,
+                CursorStyle::ResizeLeftRight,
+            )
+            .left_0()
+            .top(corner_size)
+            .bottom(corner_size)
+            .w(edge_size)
+            .into_any_element(),
         );
     }
     if !tiling.right {
         handles.push(
-            make_handle("win-resize-r", ResizeEdge::Right, CursorStyle::ResizeLeftRight)
-                .right_0()
-                .top(corner_size)
-                .bottom(corner_size)
-                .w(edge_size)
-                .into_any_element(),
+            make_handle(
+                "win-resize-r",
+                ResizeEdge::Right,
+                CursorStyle::ResizeLeftRight,
+            )
+            .right_0()
+            .top(corner_size)
+            .bottom(corner_size)
+            .w(edge_size)
+            .into_any_element(),
         );
     }
     if !tiling.top && !tiling.left {
         handles.push(
-            make_handle("win-resize-tl", ResizeEdge::TopLeft, CursorStyle::ResizeUpLeftDownRight)
-                .top_0()
-                .left_0()
-                .size(corner_size)
-                .into_any_element(),
+            make_handle(
+                "win-resize-tl",
+                ResizeEdge::TopLeft,
+                CursorStyle::ResizeUpLeftDownRight,
+            )
+            .top_0()
+            .left_0()
+            .size(corner_size)
+            .into_any_element(),
         );
     }
     if !tiling.top && !tiling.right {
         handles.push(
-            make_handle("win-resize-tr", ResizeEdge::TopRight, CursorStyle::ResizeUpRightDownLeft)
-                .top_0()
-                .right_0()
-                .size(corner_size)
-                .into_any_element(),
+            make_handle(
+                "win-resize-tr",
+                ResizeEdge::TopRight,
+                CursorStyle::ResizeUpRightDownLeft,
+            )
+            .top_0()
+            .right_0()
+            .size(corner_size)
+            .into_any_element(),
         );
     }
     if !tiling.bottom && !tiling.left {
         handles.push(
-            make_handle("win-resize-bl", ResizeEdge::BottomLeft, CursorStyle::ResizeUpRightDownLeft)
-                .bottom_0()
-                .left_0()
-                .size(corner_size)
-                .into_any_element(),
+            make_handle(
+                "win-resize-bl",
+                ResizeEdge::BottomLeft,
+                CursorStyle::ResizeUpRightDownLeft,
+            )
+            .bottom_0()
+            .left_0()
+            .size(corner_size)
+            .into_any_element(),
         );
     }
     if !tiling.bottom && !tiling.right {
         handles.push(
-            make_handle("win-resize-br", ResizeEdge::BottomRight, CursorStyle::ResizeUpLeftDownRight)
-                .bottom_0()
-                .right_0()
-                .size(corner_size)
-                .into_any_element(),
+            make_handle(
+                "win-resize-br",
+                ResizeEdge::BottomRight,
+                CursorStyle::ResizeUpLeftDownRight,
+            )
+            .bottom_0()
+            .right_0()
+            .size(corner_size)
+            .into_any_element(),
         );
     }
     handles
 }
 
 impl FilesWindow {
-
     pub(super) fn render_headerbar(
         &self,
         window: &Window,
@@ -251,16 +294,17 @@ impl FilesWindow {
         let theme = &self.theme;
         let can_back = !self.active().back_stack.is_empty();
         let can_forward = !self.active().forward_stack.is_empty();
-        let active_view = self.active().effective_view(&cx.global::<AppState>().settings);
+        let active_view = self
+            .active()
+            .effective_view(&cx.global::<AppState>().settings);
         let search_open = self.active().search_open;
         let decorations = window.window_decorations();
-        let button_layout = if matches!(decorations, Decorations::Client { .. })
-            && !window.is_fullscreen()
-        {
-            cx.button_layout()
-        } else {
-            None
-        };
+        let button_layout =
+            if matches!(decorations, Decorations::Client { .. }) && !window.is_fullscreen() {
+                cx.button_layout()
+            } else {
+                None
+            };
         #[cfg(target_os = "macos")]
         let mac_left_pad = if !self.sidebar_visible && !window.is_fullscreen() {
             px(78.0)
@@ -287,7 +331,9 @@ impl FilesWindow {
                 .flex()
                 .items_center()
                 .justify_center()
-                .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(theme.hover_bg)))
+                .when(enabled, |d| {
+                    d.cursor_pointer().hover(|s| s.bg(theme.hover_bg))
+                })
                 .when(active, |d| d.bg(theme.active_bg))
                 .child(svg().path(icon).size(hdr_icon_size).text_color(if enabled {
                     theme.text
@@ -329,18 +375,22 @@ impl FilesWindow {
             .flex()
             .items_center()
             .gap_2()
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                let input_focused = this.location_input.read(cx).focus_handle.is_focused(window)
-                    || this.search_input.read(cx).focus_handle.is_focused(window);
-                if input_focused {
-                    return;
-                }
-                if event.click_count >= 2 {
-                    window.zoom_window();
-                } else {
-                    window.start_window_move();
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    let input_focused =
+                        this.location_input.read(cx).focus_handle.is_focused(window)
+                            || this.search_input.read(cx).focus_handle.is_focused(window);
+                    if input_focused {
+                        return;
+                    }
+                    if event.click_count >= 2 {
+                        window.zoom_window();
+                    } else {
+                        window.start_window_move();
+                    }
+                }),
+            )
             .on_mouse_down(MouseButton::Right, |event, window, _| {
                 window.show_window_menu(event.position);
             });
@@ -348,18 +398,9 @@ impl FilesWindow {
         if let Some(ref layout) = button_layout
             && !layout.left.is_empty()
         {
-            bar = bar.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .children(render_window_control_buttons(
-                        &layout.left,
-                        theme.text,
-                        theme.hover_bg,
-                        window,
-                    )),
-            );
+            bar = bar.child(div().flex().items_center().gap_1().children(
+                render_window_control_buttons(&layout.left, theme.text, theme.hover_bg, window),
+            ));
         }
 
         bar = bar
@@ -500,33 +541,26 @@ impl FilesWindow {
                     .child(
                         icon_btn("btn-main-menu", "icons/menu.svg", false, true)
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _event: &gpui::ClickEvent, window, cx| {
-                                let scale = ui_scale(window);
-                                let anchor_x = window.viewport_size().width - px(10.0 * scale);
-                                this.open_main_menu(
-                                    gpui::point(anchor_x, px(46.0 * scale)),
-                                    window,
-                                    cx,
-                                );
-                            })),
+                            .on_click(cx.listener(
+                                |this, _event: &gpui::ClickEvent, window, cx| {
+                                    let scale = ui_scale(window);
+                                    let anchor_x = window.viewport_size().width - px(10.0 * scale);
+                                    this.open_main_menu(
+                                        gpui::point(anchor_x, px(46.0 * scale)),
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            )),
                     ),
             );
 
         if let Some(ref layout) = button_layout
             && !layout.right.is_empty()
         {
-            bar = bar.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .children(render_window_control_buttons(
-                        &layout.right,
-                        theme.text,
-                        theme.hover_bg,
-                        window,
-                    )),
-            );
+            bar = bar.child(div().flex().items_center().gap_1().children(
+                render_window_control_buttons(&layout.right, theme.text, theme.hover_bg, window),
+            ));
         }
 
         bar
@@ -548,11 +582,9 @@ impl FilesWindow {
                 PlaceKind::Starred,
                 "icons/star-filled.svg",
             )],
-            PlaceKind::Trash => vec![(
-                tr("Trash").to_string(),
-                PlaceKind::Trash,
-                "icons/trash.svg",
-            )],
+            PlaceKind::Trash => {
+                vec![(tr("Trash").to_string(), PlaceKind::Trash, "icons/trash.svg")]
+            }
             PlaceKind::Directory(path) => {
                 let mut segs = Vec::new();
                 if let Ok(rel) = path.strip_prefix(&home) {
@@ -619,112 +651,135 @@ impl FilesWindow {
                     }
                 }),
             )
-            .children(segments.into_iter().enumerate().map(|(i, (label, target, icon))| {
-                let is_last = i + 1 == seg_count;
-                let drop_dir = match &target {
-                    PlaceKind::Directory(d) if !is_last => Some(d.clone()),
-                    _ => None,
-                };
-                let target_ctx = target.clone();
-                let seg_accent = theme.accent;
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .when(i > 0, |d| {
-                        d.child(
-                            svg()
-                                .path("icons/chevron-right.svg")
-                                .size(sp(11.0))
-                                .text_color(theme.text_muted),
-                        )
-                    })
-                    .child(
+            .children(
+                segments
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (label, target, icon))| {
+                        let is_last = i + 1 == seg_count;
+                        let drop_dir = match &target {
+                            PlaceKind::Directory(d) if !is_last => Some(d.clone()),
+                            _ => None,
+                        };
+                        let target_ctx = target.clone();
+                        let seg_accent = theme.accent;
                         div()
-                            .id(("path-seg", i))
-                            .cursor_pointer()
-                            .px_1p5()
-                            .py(sp(3.0))
-                            .rounded_sm()
-                            .border_1()
-                            .border_color(gpui::transparent_black())
-                            .hover(|s| s.bg(theme.hover_bg))
                             .flex()
                             .items_center()
-                            .gap_1p5()
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    if is_last {
-                                        if event.click_count >= 2 {
-                                            this.pathbar_drag_start = None;
-                                            this.location_editing = true;
-                                            this.sync_location_input_text(cx);
-                                            this.location_input.update(cx, |inp, cx| {
-                                                inp.select_all(cx);
-                                                inp.focus_handle.focus(window, cx);
-                                            });
-                                            cx.notify();
-                                        } else {
-                                            this.pathbar_drag_start = Some(event.position);
-                                        }
-                                    }
-                                }),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Right,
-                                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.focus_handle.focus(window, cx);
-                                    this.open_pathbar_menu(
-                                        target_ctx.clone(),
-                                        is_last,
-                                        event.position,
-                                        window,
-                                        cx,
-                                    );
-                                }),
-                            )
-                            .when(!is_last, |d| {
-                                d.on_click(cx.listener(move |this, _, _, cx| {
-                                    this.navigate_to(target.clone(), cx);
-                                }))
-                            })
-                            .when_some(drop_dir, |d, dir| {
-                                with_folder_drop(
-                                    d,
-                                    dir,
-                                    move |style| {
-                                        style.bg(seg_accent.opacity(0.20)).border_color(seg_accent)
-                                    },
-                                    cx,
+                            .gap_1()
+                            .when(i > 0, |d| {
+                                d.child(
+                                    svg()
+                                        .path("icons/chevron-right.svg")
+                                        .size(sp(11.0))
+                                        .text_color(theme.text_muted),
                                 )
-                            })
-                            .when(i == 0, |d| {
-                                d.child(svg().path(icon).size(sp(13.0)).text_color(if is_last {
-                                    theme.text
-                                } else {
-                                    theme.text_secondary
-                                }))
                             })
                             .child(
                                 div()
-                                    .text_size(rems(13.0 / 16.0))
-                                    .font_weight(if is_last {
-                                        gpui::FontWeight::SEMIBOLD
-                                    } else {
-                                        gpui::FontWeight::NORMAL
+                                    .id(("path-seg", i))
+                                    .cursor_pointer()
+                                    .px_1p5()
+                                    .py(sp(3.0))
+                                    .rounded_sm()
+                                    .border_1()
+                                    .border_color(gpui::transparent_black())
+                                    .hover(|s| s.bg(theme.hover_bg))
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(
+                                            move |this,
+                                                  event: &gpui::MouseDownEvent,
+                                                  window,
+                                                  cx| {
+                                                cx.stop_propagation();
+                                                if is_last {
+                                                    if event.click_count >= 2 {
+                                                        this.pathbar_drag_start = None;
+                                                        this.location_editing = true;
+                                                        this.sync_location_input_text(cx);
+                                                        this.location_input.update(
+                                                            cx,
+                                                            |inp, cx| {
+                                                                inp.select_all(cx);
+                                                                inp.focus_handle.focus(window, cx);
+                                                            },
+                                                        );
+                                                        cx.notify();
+                                                    } else {
+                                                        this.pathbar_drag_start =
+                                                            Some(event.position);
+                                                    }
+                                                }
+                                            },
+                                        ),
+                                    )
+                                    .on_mouse_down(
+                                        MouseButton::Right,
+                                        cx.listener(
+                                            move |this,
+                                                  event: &gpui::MouseDownEvent,
+                                                  window,
+                                                  cx| {
+                                                cx.stop_propagation();
+                                                this.focus_handle.focus(window, cx);
+                                                this.open_pathbar_menu(
+                                                    target_ctx.clone(),
+                                                    is_last,
+                                                    event.position,
+                                                    window,
+                                                    cx,
+                                                );
+                                            },
+                                        ),
+                                    )
+                                    .when(!is_last, |d| {
+                                        d.on_click(cx.listener(move |this, _, _, cx| {
+                                            this.navigate_to(target.clone(), cx);
+                                        }))
                                     })
-                                    .text_color(if is_last {
-                                        theme.text
-                                    } else {
-                                        theme.text_secondary
+                                    .when_some(drop_dir, |d, dir| {
+                                        with_folder_drop(
+                                            d,
+                                            dir,
+                                            move |style| {
+                                                style
+                                                    .bg(seg_accent.opacity(0.20))
+                                                    .border_color(seg_accent)
+                                            },
+                                            cx,
+                                        )
                                     })
-                                    .child(label),
-                            ),
-                    )
-            }))
+                                    .when(i == 0, |d| {
+                                        d.child(svg().path(icon).size(sp(13.0)).text_color(
+                                            if is_last {
+                                                theme.text
+                                            } else {
+                                                theme.text_secondary
+                                            },
+                                        ))
+                                    })
+                                    .child(
+                                        div()
+                                            .text_size(rems(13.0 / 16.0))
+                                            .font_weight(if is_last {
+                                                gpui::FontWeight::SEMIBOLD
+                                            } else {
+                                                gpui::FontWeight::NORMAL
+                                            })
+                                            .text_color(if is_last {
+                                                theme.text
+                                            } else {
+                                                theme.text_secondary
+                                            })
+                                            .child(label),
+                                    ),
+                            )
+                    }),
+            )
     }
 
     pub(super) fn render_tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -756,7 +811,13 @@ impl FilesWindow {
                         gpui::transparent_black()
                     })
                     .when(active, |d| d.border_1().border_color(theme.border))
-                    .hover(|s| s.bg(if active { theme.view_bg } else { theme.hover_bg }))
+                    .hover(|s| {
+                        s.bg(if active {
+                            theme.view_bg
+                        } else {
+                            theme.hover_bg
+                        })
+                    })
                     .flex()
                     .items_center()
                     .justify_between()

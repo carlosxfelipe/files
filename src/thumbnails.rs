@@ -256,7 +256,11 @@ pub fn finder_folder_icon_key(entry: &FileEntry) -> Option<VideoThumbKey> {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
-    Some((entry.path.clone(), meta.len().saturating_add(2), mtime_nanos))
+    Some((
+        entry.path.clone(),
+        meta.len().saturating_add(2),
+        mtime_nanos,
+    ))
 }
 
 #[cfg(not(target_os = "macos"))]

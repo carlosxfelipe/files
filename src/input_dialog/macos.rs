@@ -12,7 +12,7 @@ use objc2_app_kit::{
     NSSegmentedControl, NSStackView, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
     NSWindow, NSWindowStyleMask,
 };
-use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRect, NSRange, NSSize, NSString};
+use objc2_foundation::{NSArray, NSEdgeInsets, NSPoint, NSRange, NSRect, NSSize, NSString};
 
 use crate::config::ColorScheme;
 use crate::i18n::tr;

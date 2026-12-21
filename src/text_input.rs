@@ -225,7 +225,12 @@ impl TextInput {
         cx.notify();
     }
 
-    fn replace_selection(&mut self, replacement: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn replace_selection(
+        &mut self,
+        replacement: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let start = self.selected_range.start.min(self.text.len());
         let end = self.selected_range.end.min(self.text.len());
         self.text.replace_range(start..end, replacement);
@@ -303,7 +308,12 @@ impl TextInput {
         }
     }
 
-    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _window: &mut Window, cx: &mut Context<Self>) {
+    fn on_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_selecting {
             cx.stop_propagation();
             let idx = self.index_for_mouse_position(event.position);
@@ -755,14 +765,8 @@ impl Render for TextInput {
                                 selection_color,
                             ));
                         }
-                        let _ = shaped.paint(
-                            origin,
-                            line_height,
-                            TextAlign::Left,
-                            None,
-                            window,
-                            cx,
-                        );
+                        let _ =
+                            shaped.paint(origin, line_height, TextAlign::Left, None, window, cx);
                         if focused {
                             let cursor_x = if is_placeholder {
                                 px(0.0)

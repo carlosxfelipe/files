@@ -109,7 +109,10 @@ pub fn update_transfer_progress(p: &TransferProgress, _scheme: ColorScheme, cx: 
         format!("{verb}…")
     } else if p.total_items > 1 {
         let item_num = (p.done_items + 1).min(p.total_items);
-        format!("{verb} \"{}\" ({item_num} / {})", p.current_name, p.total_items)
+        format!(
+            "{verb} \"{}\" ({item_num} / {})",
+            p.current_name, p.total_items
+        )
     } else {
         format!("{verb} \"{}\"", p.current_name)
     };
@@ -197,7 +200,12 @@ pub fn update_transfer_progress(p: &TransferProgress, _scheme: ColorScheme, cx: 
                                 st.opening = false;
                                 if st.active {
                                     st.window = Some(handle.clone());
-                                    return Some((st.verb, st.title.clone(), st.detail.clone(), st.pct));
+                                    return Some((
+                                        st.verb,
+                                        st.title.clone(),
+                                        st.detail.clone(),
+                                        st.pct,
+                                    ));
                                 }
                             }
                             None

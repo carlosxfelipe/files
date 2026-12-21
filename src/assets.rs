@@ -456,8 +456,8 @@ fn recolor_folder_svg(bytes: &[u8], base: (u8, u8, u8)) -> Option<Vec<u8>> {
         return None;
     }
 
-    let luma = (0.299 * f32::from(base.0) + 0.587 * f32::from(base.1) + 0.114 * f32::from(base.2))
-        / 255.0;
+    let luma =
+        (0.299 * f32::from(base.0) + 0.587 * f32::from(base.1) + 0.114 * f32::from(base.2)) / 255.0;
     let tab_dark_mix = if luma > 0.65 { 0.20 } else { 0.08 };
     let tab_hex = blend_hex(base, (0, 0, 0), tab_dark_mix);
     let edge_hex = blend_hex(base, (255, 255, 255), 0.20);

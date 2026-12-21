@@ -128,7 +128,9 @@ impl Render for VisibleColumnsWindow {
                     } else {
                         theme.text_muted.opacity(0.4)
                     })
-                    .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(theme.hover_bg)))
+                    .when(enabled, |d| {
+                        d.cursor_pointer().hover(|s| s.bg(theme.hover_bg))
+                    })
                     .child(glyph)
             };
 

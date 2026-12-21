@@ -10,9 +10,9 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSBackingStoreType, NSBox, NSBoxType, NSButton, NSColor, NSControlStateValueOff,
     NSControlStateValueOn, NSFont, NSLayoutAttribute, NSLayoutConstraintOrientation,
-    NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSStackView,
-    NSStackViewDistribution, NSSwitch, NSTextField, NSTitlePosition,
-    NSUserInterfaceLayoutOrientation, NSView, NSWindow, NSWindowStyleMask,
+    NSLayoutPriorityDefaultLow, NSLayoutPriorityRequired, NSStackView, NSStackViewDistribution,
+    NSSwitch, NSTextField, NSTitlePosition, NSUserInterfaceLayoutOrientation, NSView, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_foundation::{NSEdgeInsets, NSPoint, NSRect, NSSize, NSString};
 
@@ -88,7 +88,9 @@ extern "C" fn on_control_action(_this: &AnyObject, _cmd: Sel, sender: *mut AnyOb
     let action = if tag == TAG_TOGGLE_FOLDER_ONLY {
         Some(VisibleColumnsAction::ToggleFolderOnly)
     } else if (TAG_MOVE_UP_BASE..TAG_MOVE_DOWN_BASE).contains(&tag) {
-        Some(VisibleColumnsAction::MoveUp((tag - TAG_MOVE_UP_BASE) as usize))
+        Some(VisibleColumnsAction::MoveUp(
+            (tag - TAG_MOVE_UP_BASE) as usize,
+        ))
     } else if (TAG_MOVE_DOWN_BASE..TAG_TOGGLE_COL_BASE).contains(&tag) {
         Some(VisibleColumnsAction::MoveDown(
             (tag - TAG_MOVE_DOWN_BASE) as usize,
@@ -119,7 +121,12 @@ fn apply_window_appearance(window: &NSWindow, scheme: ColorScheme) {
     window.setAppearance(appearance.as_deref());
 }
 
-fn make_label(text: &str, font: &NSFont, color: &NSColor, mtm: MainThreadMarker) -> Retained<NSTextField> {
+fn make_label(
+    text: &str,
+    font: &NSFont,
+    color: &NSColor,
+    mtm: MainThreadMarker,
+) -> Retained<NSTextField> {
     let label = NSTextField::labelWithString(&NSString::from_str(text), mtm);
     label.setFont(Some(font));
     label.setTextColor(Some(color));
@@ -179,16 +186,16 @@ fn make_arrow_btn(
 
 fn populate_window(vc: &NativeVisibleColumnsWindow, settings: &Settings, mtm: MainThreadMarker) {
     apply_window_appearance(&vc.window, settings.color_scheme);
-    vc.window.setTitle(&NSString::from_str(tr("Visible Columns")));
+    vc.window
+        .setTitle(&NSString::from_str(tr("Visible Columns")));
     vc.window.setSubtitle(&NSString::from_str(&vc.subtitle));
 
     let is_folder_custom = vc
         .current_dir
         .as_ref()
         .is_some_and(|d| settings.folder_list_columns.contains_key(d));
-    let columns: Vec<ListColumnConfig> = settings
-        .columns_for_dir(vc.current_dir.as_deref())
-        .to_vec();
+    let columns: Vec<ListColumnConfig> =
+        settings.columns_for_dir(vc.current_dir.as_deref()).to_vec();
     let col_count = columns.len();
 
     let card = NSBox::new(mtm);
@@ -266,7 +273,10 @@ fn populate_window(vc: &NativeVisibleColumnsWindow, settings: &Settings, mtm: Ma
         );
 
         let spacer = NSView::new(mtm);
-        spacer.setContentHuggingPriority_forOrientation(1.0, NSLayoutConstraintOrientation::Horizontal);
+        spacer.setContentHuggingPriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
         spacer.setContentCompressionResistancePriority_forOrientation(
             1.0,
             NSLayoutConstraintOrientation::Horizontal,
@@ -367,7 +377,10 @@ fn populate_window(vc: &NativeVisibleColumnsWindow, settings: &Settings, mtm: Ma
         );
 
         let spacer = NSView::new(mtm);
-        spacer.setContentHuggingPriority_forOrientation(1.0, NSLayoutConstraintOrientation::Horizontal);
+        spacer.setContentHuggingPriority_forOrientation(
+            1.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
         spacer.setContentCompressionResistancePriority_forOrientation(
             1.0,
             NSLayoutConstraintOrientation::Horizontal,
@@ -458,11 +471,8 @@ pub fn open_native_visible_columns_window(
         cx.spawn(async move |cx| {
             while let Ok(action) = rx.recv().await {
                 let _ = cx.update(|cx| {
-                    let dir = VC_WINDOW.with(|cell| {
-                        cell.borrow()
-                            .as_ref()
-                            .and_then(|vc| vc.current_dir.clone())
-                    });
+                    let dir = VC_WINDOW
+                        .with(|cell| cell.borrow().as_ref().and_then(|vc| vc.current_dir.clone()));
                     let settings = &mut cx.global_mut::<AppState>().settings;
                     match action {
                         VisibleColumnsAction::MoveUp(idx) => {

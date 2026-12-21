@@ -52,7 +52,13 @@ impl FilesWindow {
             } else {
                 tr("Folder is Empty")
             };
-            return self.render_empty_state("icons/folder.svg", title, String::new(), current_dir, cx);
+            return self.render_empty_state(
+                "icons/folder.svg",
+                title,
+                String::new(),
+                current_dir,
+                cx,
+            );
         }
 
         let entries = tab.visible_entries.clone();
@@ -60,7 +66,10 @@ impl FilesWindow {
         let show_thumbs = settings.show_image_thumbnails;
         let (custom_icons, custom_colors) = {
             let ud = &cx.global::<AppState>().user_data;
-            (ud.custom_folder_icons.clone(), ud.custom_folder_colors.clone())
+            (
+                ud.custom_folder_icons.clone(),
+                ud.custom_folder_colors.clone(),
+            )
         };
 
         let mut cells = Vec::with_capacity(entries.len());
@@ -237,9 +246,7 @@ impl FilesWindow {
                 )
                 .into_any_element()
         } else {
-            img(icon_asset.clone())
-                .size(sp(icon_px))
-                .into_any_element()
+            img(icon_asset.clone()).size(sp(icon_px)).into_any_element()
         };
 
         div()
@@ -260,13 +267,7 @@ impl FilesWindow {
             } else {
                 gpui::transparent_black()
             })
-            .hover(|s| {
-                if is_selected {
-                    s
-                } else {
-                    s.bg(theme.hover_bg)
-                }
-            })
+            .hover(|s| if is_selected { s } else { s.bg(theme.hover_bg) })
             .flex()
             .flex_col()
             .items_center()
@@ -324,12 +325,7 @@ impl FilesWindow {
                         this.active_mut().select_single(idx);
                         cx.notify();
                     }
-                    this.open_context_menu(
-                        event.position,
-                        Some(path_for_ctx.clone()),
-                        window,
-                        cx,
-                    );
+                    this.open_context_menu(event.position, Some(path_for_ctx.clone()), window, cx);
                 }),
             )
             .when(is_starred, |d| {
@@ -393,9 +389,9 @@ impl FilesWindow {
                             .repeat()
                             .with_easing(gpui::linear),
                         |el, delta| {
-                            el.with_transformation(gpui::Transformation::rotate(
-                                gpui::percentage(delta),
-                            ))
+                            el.with_transformation(gpui::Transformation::rotate(gpui::percentage(
+                                delta,
+                            )))
                         },
                     ),
             )

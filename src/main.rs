@@ -93,10 +93,7 @@ fn parse_cli(args: &[String]) -> CliOptions {
     };
 
     if select_mode || abs.is_file() {
-        let parent = abs
-            .parent()
-            .map(PathBuf::from)
-            .unwrap_or_else(home_dir);
+        let parent = abs.parent().map(PathBuf::from).unwrap_or_else(home_dir);
         CliOptions {
             place: PlaceKind::Directory(parent),
             select_path: Some(abs),

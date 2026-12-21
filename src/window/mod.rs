@@ -20,9 +20,9 @@ use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle,
-    Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    ScrollHandle, SharedString, Window, div, img, point, prelude::*, px, rems,
+    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollHandle, SharedString, Window,
+    div, img, point, prelude::*, px, rems,
 };
 
 use crate::app_state::{
@@ -42,15 +42,14 @@ use crate::config::{
 use crate::fs_model::{
     FileEntry, PlaceKind, VolumeInfo, has_macos_folder_tag, list_volumes, load_place_entries,
 };
-use crate::search::search_entries_streaming;
 use crate::fs_ops::{
     ClipboardMode, ConflictAction, FileClipboard, TransferBatch, TransferKind, TransferStep,
     UndoOp, compress_items, create_empty_document, create_folder, delete_permanently,
-    duplicate_items,
-    empty_trash, is_protected_system_path, move_to_trash_tracked, open_with_default_app,
-    rename_item, restore_from_trash,
+    duplicate_items, empty_trash, is_protected_system_path, move_to_trash_tracked,
+    open_with_default_app, rename_item, restore_from_trash,
 };
 use crate::i18n::tr;
+use crate::search::search_entries_streaming;
 use crate::text_input::TextInput;
 use crate::theme::AdwaitaTheme;
 use crate::thumbnails::{
@@ -104,8 +103,9 @@ pub(super) fn paths_can_drop_into_current_dir(paths: &[PathBuf], dir: &std::path
 }
 
 pub(super) fn any_can_drop_to_trash(any: &dyn std::any::Any) -> bool {
-    dragged_paths_from_any(any)
-        .is_some_and(|paths| !paths.is_empty() && paths.iter().all(|p| !is_protected_system_path(p)))
+    dragged_paths_from_any(any).is_some_and(|paths| {
+        !paths.is_empty() && paths.iter().all(|p| !is_protected_system_path(p))
+    })
 }
 
 pub(super) fn with_folder_drop<E: gpui::InteractiveElement>(
@@ -272,10 +272,7 @@ fn normalized_rect(a: Point<Pixels>, b: Point<Pixels>) -> Bounds<Pixels> {
 }
 
 fn rects_intersect(a: &Bounds<Pixels>, b: &Bounds<Pixels>) -> bool {
-    a.left() <= b.right()
-        && a.right() >= b.left()
-        && a.top() <= b.bottom()
-        && a.bottom() >= b.top()
+    a.left() <= b.right() && a.right() >= b.left() && a.top() <= b.bottom() && a.bottom() >= b.top()
 }
 
 pub struct FilesWindow {
@@ -372,12 +369,7 @@ impl FilesWindow {
         let weak = cx.weak_entity();
         let location_input = cx.new(|cx| {
             let mut input = TextInput::new(tr("Enter location path…"), cx);
-            input.apply_colors(
-                theme.text,
-                theme.view_bg,
-                theme.border,
-                theme.accent,
-            );
+            input.apply_colors(theme.text, theme.view_bg, theme.border, theme.accent);
             input
                 .on_submit({
                     let weak = weak.clone();
@@ -410,12 +402,7 @@ impl FilesWindow {
 
         let search_input = cx.new(|cx| {
             let mut input = TextInput::new(tr("Search files…"), cx);
-            input.apply_colors(
-                theme.text,
-                theme.view_bg,
-                theme.border,
-                theme.accent,
-            );
+            input.apply_colors(theme.text, theme.view_bg, theme.border, theme.accent);
             input
                 .on_change({
                     let weak = weak.clone();
@@ -444,12 +431,7 @@ impl FilesWindow {
 
         let dialog_input = cx.new(|cx| {
             let mut input = TextInput::new("", cx);
-            input.apply_colors(
-                theme.text,
-                theme.view_bg,
-                theme.border,
-                theme.accent,
-            );
+            input.apply_colors(theme.text, theme.view_bg, theme.border, theme.accent);
             input
                 .on_submit({
                     let weak = weak.clone();
@@ -614,7 +596,12 @@ impl FilesWindow {
         });
     }
 
-    pub fn show_toast(&mut self, message: impl Into<String>, is_error: bool, cx: &mut Context<Self>) {
+    pub fn show_toast(
+        &mut self,
+        message: impl Into<String>,
+        is_error: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.toast_gen += 1;
         let generation = self.toast_gen;
         self.toast = Some(ToastState {
@@ -624,11 +611,13 @@ impl FilesWindow {
         });
         cx.notify();
         cx.spawn(async move |weak, cx| {
-            cx.background_executor()
-                .timer(Duration::from_secs(3))
-                .await;
+            cx.background_executor().timer(Duration::from_secs(3)).await;
             let _ = weak.update(cx, |this, cx| {
-                if this.toast.as_ref().is_some_and(|t| t.generation == generation) {
+                if this
+                    .toast
+                    .as_ref()
+                    .is_some_and(|t| t.generation == generation)
+                {
                     this.toast = None;
                     cx.notify();
                 }
@@ -806,7 +795,8 @@ impl FilesWindow {
                         let st = cx.global::<AppState>();
                         tab.recompute_visible(&st.settings, &st.user_data.starred);
                         if let Some(sel) = this.pending_select_path.take()
-                            && let Some(pos) = tab.visible_entries.iter().position(|e| e.path == sel)
+                            && let Some(pos) =
+                                tab.visible_entries.iter().position(|e| e.path == sel)
                         {
                             tab.select_single(pos);
                         }
@@ -830,8 +820,8 @@ impl FilesWindow {
         custom_icons: &HashMap<PathBuf, CustomFolderIcon>,
         custom_colors: &HashMap<PathBuf, String>,
     ) -> Option<(gpui::ImageSource, bool)> {
-        if let Some(app_icon_path) = app_icon_key(entry)
-            .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
+        if let Some(app_icon_path) =
+            app_icon_key(entry).and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
         {
             return Some((app_icon_path.into(), true));
         }
@@ -905,11 +895,8 @@ impl FilesWindow {
                     Some((k, ThumbKind::MacOsIcon))
                 } else if e.is_dir {
                     match custom_icons.get(&e.path) {
-                        Some(CustomFolderIcon::Image(img_path))
-                            if needs_raster_cache(img_path) =>
-                        {
-                            custom_image_thumb_key(img_path)
-                                .map(|k| (k, ThumbKind::CustomImage))
+                        Some(CustomFolderIcon::Image(img_path)) if needs_raster_cache(img_path) => {
+                            custom_image_thumb_key(img_path).map(|k| (k, ThumbKind::CustomImage))
                         }
                         Some(_) => None,
                         None if custom_colors.contains_key(&e.path) => None,
@@ -994,7 +981,11 @@ impl FilesWindow {
                 #[cfg(target_os = "macos")]
                 show_native_alert_sheet(window, tr("Location not found"), trimmed);
                 #[cfg(not(target_os = "macos"))]
-                self.show_toast(format!("{}: {}", tr("Location not found"), trimmed), true, cx);
+                self.show_toast(
+                    format!("{}: {}", tr("Location not found"), trimmed),
+                    true,
+                    cx,
+                );
                 None
             }
         };
@@ -1331,85 +1322,90 @@ impl FilesWindow {
             let _ = weak.update(cx, |this, cx| {
                 crate::progress::finish_transfer_progress(cx);
                 match outcome {
-                Ok((batch, TransferStep::Completed)) => {
-                    if batch.clear_clipboard_on_finish {
-                        cx.global_mut::<AppState>().clipboard = None;
+                    Ok((batch, TransferStep::Completed)) => {
+                        if batch.clear_clipboard_on_finish {
+                            cx.global_mut::<AppState>().clipboard = None;
+                        }
+                        if !batch.affected.is_empty() {
+                            let undo_op = match batch.kind {
+                                TransferKind::Copy => UndoOp::Copy {
+                                    created: batch.affected.clone(),
+                                    trashed: Vec::new(),
+                                },
+                                TransferKind::Move => UndoOp::Move {
+                                    pairs: batch.moved_pairs.clone(),
+                                },
+                            };
+                            cx.global_mut::<AppState>().push_undo(undo_op);
+                        }
+                        if let Some(first) = batch.affected.first() {
+                            this.pending_select_path = Some(first.clone());
+                        }
+                        if !batch.affected.is_empty() && batch.kind == TransferKind::Move {
+                            let dest_name = batch
+                                .dest_dir
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .unwrap_or("folder")
+                                .to_string();
+                            this.show_toast(
+                                format!(
+                                    "{} ({}) → {}",
+                                    tr("Moved"),
+                                    batch.affected.len(),
+                                    dest_name
+                                ),
+                                false,
+                                cx,
+                            );
+                        }
+                        if let Some(idx) = this.tabs.iter().position(|t| t.id == batch.tab_id) {
+                            this.load_tab_entries(idx, cx);
+                        }
                     }
-                    if !batch.affected.is_empty() {
-                        let undo_op = match batch.kind {
-                            TransferKind::Copy => UndoOp::Copy {
-                                created: batch.affected.clone(),
-                                trashed: Vec::new(),
-                            },
-                            TransferKind::Move => UndoOp::Move {
-                                pairs: batch.moved_pairs.clone(),
-                            },
-                        };
-                        cx.global_mut::<AppState>().push_undo(undo_op);
-                    }
-                    if let Some(first) = batch.affected.first() {
-                        this.pending_select_path = Some(first.clone());
-                    }
-                    if !batch.affected.is_empty() && batch.kind == TransferKind::Move {
-                        let dest_name = batch
-                            .dest_dir
+                    Ok((batch, TransferStep::Conflict { src, dest })) => {
+                        let name = dest
                             .file_name()
                             .and_then(|n| n.to_str())
-                            .unwrap_or("folder")
+                            .unwrap_or("item")
                             .to_string();
-                        this.show_toast(
-                            format!("{} ({}) → {}", tr("Moved"), batch.affected.len(), dest_name),
-                            false,
+                        let is_dir = src.is_dir() || dest.is_dir();
+                        let kind = batch.kind;
+                        let scheme = cx.global::<AppState>().settings.color_scheme;
+                        let win_entity = cx.entity();
+                        crate::conflict_dialog::open_native_conflict_dialog(
+                            &name,
+                            &dest,
+                            is_dir,
+                            kind,
+                            scheme,
                             cx,
+                            move |resolution, cx| {
+                                win_entity.update(cx, |this, cx| match resolution {
+                                    None => {
+                                        if !batch.affected.is_empty()
+                                            && let Some(idx) =
+                                                this.tabs.iter().position(|t| t.id == batch.tab_id)
+                                        {
+                                            this.load_tab_entries(idx, cx);
+                                        }
+                                        cx.notify();
+                                    }
+                                    Some((act, apply_all)) => {
+                                        let mut batch = batch;
+                                        if apply_all && !matches!(act, ConflictAction::Rename(_)) {
+                                            batch.apply_all = Some(act.clone());
+                                        }
+                                        this.run_transfer_batch(batch, Some(act), cx);
+                                    }
+                                });
+                            },
                         );
                     }
-                    if let Some(idx) = this.tabs.iter().position(|t| t.id == batch.tab_id) {
-                        this.load_tab_entries(idx, cx);
+                    Err(e) => {
+                        this.show_toast(e.to_string(), true, cx);
                     }
                 }
-                Ok((batch, TransferStep::Conflict { src, dest })) => {
-                    let name = dest
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("item")
-                        .to_string();
-                    let is_dir = src.is_dir() || dest.is_dir();
-                    let kind = batch.kind;
-                    let scheme = cx.global::<AppState>().settings.color_scheme;
-                    let win_entity = cx.entity();
-                    crate::conflict_dialog::open_native_conflict_dialog(
-                        &name,
-                        &dest,
-                        is_dir,
-                        kind,
-                        scheme,
-                        cx,
-                        move |resolution, cx| {
-                            win_entity.update(cx, |this, cx| match resolution {
-                                None => {
-                                    if !batch.affected.is_empty()
-                                        && let Some(idx) =
-                                            this.tabs.iter().position(|t| t.id == batch.tab_id)
-                                    {
-                                        this.load_tab_entries(idx, cx);
-                                    }
-                                    cx.notify();
-                                }
-                                Some((act, apply_all)) => {
-                                    let mut batch = batch;
-                                    if apply_all && !matches!(act, ConflictAction::Rename(_)) {
-                                        batch.apply_all = Some(act.clone());
-                                    }
-                                    this.run_transfer_batch(batch, Some(act), cx);
-                                }
-                            });
-                        },
-                    );
-                }
-                Err(e) => {
-                    this.show_toast(e.to_string(), true, cx);
-                }
-            }
             });
         })
         .detach();
@@ -1587,19 +1583,16 @@ impl FilesWindow {
 
     pub fn finish_sidebar_resize(&mut self, cx: &mut Context<Self>) {
         if self.sidebar_resizing.take().is_some() {
-            let width = self.sidebar_width.clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
+            let width = self
+                .sidebar_width
+                .clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
             cx.global_mut::<AppState>().settings.sidebar_width = width;
             notify_all_windows_settings(cx);
             cx.notify();
         }
     }
 
-    pub fn update_column_resize(
-        &mut self,
-        pos_x: Pixels,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub fn update_column_resize(&mut self, pos_x: Pixels, window: &Window, cx: &mut Context<Self>) {
         let Some(drag) = self.col_resizing else {
             return;
         };
@@ -1682,7 +1675,11 @@ impl FilesWindow {
     }
 
     fn grid_columns(&self, cx: &App) -> usize {
-        if self.active().effective_view(&cx.global::<AppState>().settings) == ViewKind::List {
+        if self
+            .active()
+            .effective_view(&cx.global::<AppState>().settings)
+            == ViewKind::List
+        {
             return 1;
         }
         let bounds = self.visible_item_bounds.borrow();
@@ -1846,7 +1843,11 @@ impl FilesWindow {
             ModalDialog::Confirm(ConfirmKind::DeletePermanently { paths }) => {
                 match delete_permanently(&paths) {
                     Ok(n) => {
-                        self.show_toast(format!("{} ({})", tr("Deleted permanently"), n), false, cx);
+                        self.show_toast(
+                            format!("{} ({})", tr("Deleted permanently"), n),
+                            false,
+                            cx,
+                        );
                         self.load_tab_entries(self.active_tab, cx);
                     }
                     Err(e) => self.show_toast(e.to_string(), true, cx),
@@ -2119,7 +2120,9 @@ impl FilesWindow {
             return;
         }
         if cx.global::<AppState>().settings.confirm_delete_permanently {
-            self.modal = Some(ModalDialog::Confirm(ConfirmKind::DeletePermanently { paths }));
+            self.modal = Some(ModalDialog::Confirm(ConfirmKind::DeletePermanently {
+                paths,
+            }));
             cx.notify();
         } else {
             match delete_permanently(&paths) {
@@ -2358,7 +2361,9 @@ impl Render for FilesWindow {
             self.sync_input_colors(cx);
         }
         let theme = self.theme.clone();
-        let active_view = self.active().effective_view(&cx.global::<AppState>().settings);
+        let active_view = self
+            .active()
+            .effective_view(&cx.global::<AppState>().settings);
 
         let mut root = div()
             .id("files-window-root")
@@ -2418,7 +2423,10 @@ impl Render for FilesWindow {
             }))
             .on_action(cx.listener(|this, _: &ToggleMainMenu, window, cx| {
                 let scale = ui_scale(window);
-                let pos = point(window.viewport_size().width - px(10.0 * scale), px(46.0 * scale));
+                let pos = point(
+                    window.viewport_size().width - px(10.0 * scale),
+                    px(46.0 * scale),
+                );
                 this.open_main_menu(pos, window, cx);
             }))
             .on_action(cx.listener(|_, _: &ToggleFullscreen, window, _| {
@@ -2438,7 +2446,9 @@ impl Render for FilesWindow {
                 notify_all_windows_settings(cx);
             }))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| {
-                let view = this.active().effective_view(&cx.global::<AppState>().settings);
+                let view = this
+                    .active()
+                    .effective_view(&cx.global::<AppState>().settings);
                 let s = &mut cx.global_mut::<AppState>().settings;
                 match view {
                     ViewKind::Grid => s.grid_zoom_level = (s.grid_zoom_level + 1).min(4),
@@ -2447,7 +2457,9 @@ impl Render for FilesWindow {
                 notify_all_windows_settings(cx);
             }))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| {
-                let view = this.active().effective_view(&cx.global::<AppState>().settings);
+                let view = this
+                    .active()
+                    .effective_view(&cx.global::<AppState>().settings);
                 let s = &mut cx.global_mut::<AppState>().settings;
                 match view {
                     ViewKind::Grid => s.grid_zoom_level = s.grid_zoom_level.saturating_sub(1),
@@ -2456,7 +2468,9 @@ impl Render for FilesWindow {
                 notify_all_windows_settings(cx);
             }))
             .on_action(cx.listener(|this, _: &ZoomReset, _, cx| {
-                let view = this.active().effective_view(&cx.global::<AppState>().settings);
+                let view = this
+                    .active()
+                    .effective_view(&cx.global::<AppState>().settings);
                 let s = &mut cx.global_mut::<AppState>().settings;
                 match view {
                     ViewKind::Grid => s.grid_zoom_level = 2,
@@ -2529,9 +2543,10 @@ impl Render for FilesWindow {
             .text_color(theme.text)
             .flex()
             .flex_row()
-            .when(self.sidebar_resizing.is_some() || self.col_resizing.is_some(), |d| {
-                d.cursor(CursorStyle::ResizeLeftRight)
-            })
+            .when(
+                self.sidebar_resizing.is_some() || self.col_resizing.is_some(),
+                |d| d.cursor(CursorStyle::ResizeLeftRight),
+            )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 if this.sidebar_resizing.is_some() {
                     this.update_sidebar_resize(event.position.x, window, cx);
@@ -2552,18 +2567,24 @@ impl Render for FilesWindow {
                     }
                 }
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.pathbar_drag_start = None;
-                this.finish_sidebar_resize(cx);
-                this.finish_column_resize(cx);
-                this.finish_rubber_band(cx);
-            }))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.pathbar_drag_start = None;
-                this.finish_sidebar_resize(cx);
-                this.finish_column_resize(cx);
-                this.finish_rubber_band(cx);
-            }));
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.pathbar_drag_start = None;
+                    this.finish_sidebar_resize(cx);
+                    this.finish_column_resize(cx);
+                    this.finish_rubber_band(cx);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.pathbar_drag_start = None;
+                    this.finish_sidebar_resize(cx);
+                    this.finish_column_resize(cx);
+                    this.finish_rubber_band(cx);
+                }),
+            );
 
         let client_tiling = client_tiling(window);
         let corners = client_corner_radii(window);

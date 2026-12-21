@@ -315,7 +315,9 @@ fn unescape_proc_mount_path(raw: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'\\'
             && i + 3 < bytes.len()
-            && bytes[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b))
+            && bytes[i + 1..i + 4]
+                .iter()
+                .all(|b| (b'0'..=b'7').contains(b))
         {
             if let Ok(oct) = u8::from_str_radix(&raw[i + 1..i + 4], 8) {
                 out.push(oct as char);
@@ -425,7 +427,9 @@ pub fn mount_volume(device: &str) -> Result<PathBuf> {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn mount_volume(device: &str) -> Result<PathBuf> {
-    Err(anyhow!("Mounting {device} is not supported on this platform."))
+    Err(anyhow!(
+        "Mounting {device} is not supported on this platform."
+    ))
 }
 
 #[cfg(target_os = "macos")]
@@ -547,10 +551,7 @@ pub fn duplicate_items(paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
 }
 
 #[allow(dead_code)]
-pub fn paste_items(
-    clipboard: &FileClipboard,
-    dest_dir: &Path,
-) -> Result<(Vec<PathBuf>, bool)> {
+pub fn paste_items(clipboard: &FileClipboard, dest_dir: &Path) -> Result<(Vec<PathBuf>, bool)> {
     let mut affected = Vec::new();
     for src in &clipboard.paths {
         if !src.exists() {
@@ -600,10 +601,7 @@ pub fn compress_items(paths: &[PathBuf]) -> Result<PathBuf> {
 
     let base_name = if paths.len() == 1 {
         let p = &paths[0];
-        let raw = p
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("Archive");
+        let raw = p.file_name().and_then(|n| n.to_str()).unwrap_or("Archive");
         if p.is_dir() {
             format!("{raw}.zip")
         } else {
@@ -775,14 +773,16 @@ impl UndoOp {
         match self {
             UndoOp::CreateFolder { path } => {
                 if path.is_dir() {
-                    fs::remove_dir(&*path)
-                        .with_context(|| format!("Failed to undo folder creation {}", path.display()))?;
+                    fs::remove_dir(&*path).with_context(|| {
+                        format!("Failed to undo folder creation {}", path.display())
+                    })?;
                 }
             }
             UndoOp::CreateFile { path } => {
                 if path.exists() {
-                    fs::remove_file(&*path)
-                        .with_context(|| format!("Failed to undo file creation {}", path.display()))?;
+                    fs::remove_file(&*path).with_context(|| {
+                        format!("Failed to undo file creation {}", path.display())
+                    })?;
                 }
             }
             UndoOp::Rename { from, to } => {
@@ -1006,7 +1006,12 @@ pub fn restore_from_trash(paths: &[PathBuf]) -> Result<usize> {
 pub fn calculate_folder_stats(path: &Path) -> (u64, usize) {
     let mut total_bytes = 0u64;
     let mut item_count = 0usize;
-    for entry in WalkDir::new(path).min_depth(1).follow_links(false).into_iter().flatten() {
+    for entry in WalkDir::new(path)
+        .min_depth(1)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
         item_count += 1;
         if let Ok(meta) = entry.metadata()
             && meta.is_file()
@@ -1173,7 +1178,13 @@ where
         for item in fs::read_dir(src)? {
             let entry = item?;
             let child_dst = dst.join(entry.file_name());
-            copy_recursive_with_progress(&entry.path(), &child_dst, progress, last_emit, on_progress)?;
+            copy_recursive_with_progress(
+                &entry.path(),
+                &child_dst,
+                progress,
+                last_emit,
+                on_progress,
+            )?;
         }
     } else {
         if let Some(name) = src.file_name().and_then(|n| n.to_str()) {
@@ -1334,14 +1345,16 @@ fn trash_single(path: &Path) -> Result<Option<PathBuf>> {
     fs::create_dir_all(&info_dir)?;
 
     let path_name = Path::new(name);
-    let stem = path_name.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+    let stem = path_name
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(name);
     let ext = path_name.extension().and_then(|e| e.to_str());
 
     let encoded_orig = percent_encode_trash_path(abs.as_os_str().as_bytes());
     let deletion_date = format_deletion_date();
-    let trashinfo_body = format!(
-        "[Trash Info]\nPath={encoded_orig}\nDeletionDate={deletion_date}\n"
-    );
+    let trashinfo_body =
+        format!("[Trash Info]\nPath={encoded_orig}\nDeletionDate={deletion_date}\n");
 
     let mut chosen_dest = None;
     let mut chosen_info = None;
@@ -1359,7 +1372,11 @@ fn trash_single(path: &Path) -> Result<Option<PathBuf>> {
         if dest.exists() || fs::symlink_metadata(&dest).is_ok() {
             continue;
         }
-        if let Ok(mut f) = fs::OpenOptions::new().write(true).create_new(true).open(&info) {
+        if let Ok(mut f) = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&info)
+        {
             if f.write_all(trashinfo_body.as_bytes()).is_ok() {
                 chosen_dest = Some(dest);
                 chosen_info = Some(info);
@@ -1371,11 +1388,17 @@ fn trash_single(path: &Path) -> Result<Option<PathBuf>> {
 
     let (dest, info) = match (chosen_dest, chosen_info) {
         (Some(d), Some(i)) => (d, i),
-        _ => return Err(anyhow!("Failed to allocate Trash entry for {}", path.display())),
+        _ => {
+            return Err(anyhow!(
+                "Failed to allocate Trash entry for {}",
+                path.display()
+            ));
+        }
     };
 
     if fs::rename(&abs, &dest).is_err() {
-        if let Err(err) = copy_recursive(&abs, &dest).and_then(|()| delete_permanently_single(&abs)) {
+        if let Err(err) = copy_recursive(&abs, &dest).and_then(|()| delete_permanently_single(&abs))
+        {
             let _ = fs::remove_file(&info);
             return Err(err).with_context(|| format!("Failed to move {} to Trash", path.display()));
         }
@@ -1446,17 +1469,24 @@ mod tests {
         fs::write(dir.join("notes.txt"), b"hi").unwrap();
 
         let dup = unique_destination(&dir, "notes.txt", true);
-        assert_eq!(dup.file_name().unwrap().to_str().unwrap(), "notes (copy).txt");
+        assert_eq!(
+            dup.file_name().unwrap().to_str().unwrap(),
+            "notes (copy).txt"
+        );
 
         let plain = unique_destination(&dir, "notes.txt", false);
-        assert_eq!(plain.file_name().unwrap().to_str().unwrap(), "notes (1).txt");
+        assert_eq!(
+            plain.file_name().unwrap().to_str().unwrap(),
+            "notes (1).txt"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn move_items_moves_into_destination_folder() {
-        let root = std::env::temp_dir().join(format!("files_gpui_move_test_{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("files_gpui_move_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let sub = root.join("target_dir");
         fs::create_dir_all(&sub).unwrap();
@@ -1484,15 +1514,27 @@ mod tests {
         let mac_home = Path::new("/Users/alice");
         assert!(is_protected_for_home(Path::new("/"), mac_home));
         assert!(is_protected_for_home(Path::new("/System"), mac_home));
-        assert!(is_protected_for_home(Path::new("/system/Library"), mac_home));
+        assert!(is_protected_for_home(
+            Path::new("/system/Library"),
+            mac_home
+        ));
         assert!(is_protected_for_home(Path::new("/Applications"), mac_home));
         assert!(is_protected_for_home(Path::new("/Users"), mac_home));
         assert!(is_protected_for_home(Path::new("/Users/alice"), mac_home));
         assert!(is_protected_for_home(Path::new("/etc"), mac_home));
         assert!(is_protected_for_home(Path::new("/Volumes"), mac_home));
-        assert!(!is_protected_for_home(Path::new("/Users/alice/Documents/test.txt"), mac_home));
-        assert!(!is_protected_for_home(Path::new("/Applications/Files.app"), mac_home));
-        assert!(!is_protected_for_home(Path::new("/tmp/my_scratch"), mac_home));
+        assert!(!is_protected_for_home(
+            Path::new("/Users/alice/Documents/test.txt"),
+            mac_home
+        ));
+        assert!(!is_protected_for_home(
+            Path::new("/Applications/Files.app"),
+            mac_home
+        ));
+        assert!(!is_protected_for_home(
+            Path::new("/tmp/my_scratch"),
+            mac_home
+        ));
 
         let linux_home = Path::new("/home/alice");
         assert!(is_protected_for_home(Path::new("/home"), linux_home));
@@ -1500,7 +1542,10 @@ mod tests {
         assert!(is_protected_for_home(Path::new("/boot"), linux_home));
         assert!(is_protected_for_home(Path::new("/proc/self"), linux_home));
         assert!(is_protected_for_home(Path::new("/sys/class"), linux_home));
-        assert!(!is_protected_for_home(Path::new("/home/alice/Documents/notes.txt"), linux_home));
+        assert!(!is_protected_for_home(
+            Path::new("/home/alice/Documents/notes.txt"),
+            linux_home
+        ));
     }
 
     #[cfg(target_os = "linux")]
@@ -1517,7 +1562,8 @@ mod tests {
 
     #[test]
     fn undo_op_reverses_and_redoes_create_rename_and_move() {
-        let root = std::env::temp_dir().join(format!("files_gpui_undo_test_{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("files_gpui_undo_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
 
@@ -1557,7 +1603,10 @@ mod tests {
             clear_clipboard_on_finish: false,
             tab_id: 1,
         };
-        assert!(matches!(batch.advance(None).unwrap(), TransferStep::Completed));
+        assert!(matches!(
+            batch.advance(None).unwrap(),
+            TransferStep::Completed
+        ));
         assert!(!file.exists());
         assert!(moved_file.exists());
 

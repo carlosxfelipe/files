@@ -40,8 +40,7 @@ fn load_preview_content(path: &Path, entry: Option<&FileEntry>) -> PreviewConten
             if let Ok(mut f) = fs::File::open(path) {
                 let mut buf = Vec::new();
                 let limit = 64 * 1024;
-                if f.by_ref().take(limit as u64).read_to_end(&mut buf).is_ok()
-                    && !buf.contains(&0)
+                if f.by_ref().take(limit as u64).read_to_end(&mut buf).is_ok() && !buf.contains(&0)
                 {
                     let mut text = String::from_utf8_lossy(&buf).into_owned();
                     if e.size > limit as u64 {
@@ -226,12 +225,11 @@ impl Render for QuickLookWindow {
                             .text_color(theme.text_secondary)
                             .child(subtitle.clone()),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.text_muted)
-                            .child(format!("{}: {}", tr("Modified"), modified)),
-                    )
+                    .child(div().text_xs().text_color(theme.text_muted).child(format!(
+                        "{}: {}",
+                        tr("Modified"),
+                        modified
+                    )))
                     .into_any_element()
             }
         };
@@ -312,7 +310,10 @@ pub fn toggle(
 ) {
     let existing = QUICKLOOK_WIN.with(|c| c.borrow_mut().take());
     if let Some(handle) = existing {
-        if handle.update(cx, |_, window, _| window.remove_window()).is_ok() {
+        if handle
+            .update(cx, |_, window, _| window.remove_window())
+            .is_ok()
+        {
             return;
         }
     }

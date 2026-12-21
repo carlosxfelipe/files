@@ -51,31 +51,32 @@ pub fn fold_for_search_into(s: &str, out: &mut String) {
             continue;
         }
         match c {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' | 'ǎ' | 'ȁ' | 'ȃ' | 'ȧ'
-            | 'ạ' | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' | 'ǎ' | 'ȁ' | 'ȃ' | 'ȧ' | 'ạ'
+            | 'ả' | 'ấ' | 'ầ' | 'ẩ' | 'ẫ' | 'ậ' | 'ắ' | 'ằ' | 'ẳ' | 'ẵ' | 'ặ' => {
                 out.push('a')
             }
             'ç' | 'ć' | 'č' | 'ĉ' | 'ċ' => out.push('c'),
             'ď' | 'đ' | 'ð' => out.push('d'),
-            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'ȅ' | 'ȇ' | 'ẹ' | 'ẻ'
-            | 'ẽ' | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => out.push('e'),
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' | 'ȅ' | 'ȇ' | 'ẹ' | 'ẻ' | 'ẽ'
+            | 'ế' | 'ề' | 'ể' | 'ễ' | 'ệ' => out.push('e'),
             'ĝ' | 'ğ' | 'ġ' | 'ģ' | 'ǧ' => out.push('g'),
             'ĥ' | 'ħ' => out.push('h'),
-            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'ǐ' | 'ȉ' | 'ȋ' | 'ỉ'
-            | 'ị' => out.push('i'),
+            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'ǐ' | 'ȉ' | 'ȋ' | 'ỉ' | 'ị' => {
+                out.push('i')
+            }
             'ĵ' => out.push('j'),
             'ķ' => out.push('k'),
             'ł' | 'ľ' | 'ĺ' | 'ļ' | 'ŀ' => out.push('l'),
             'ñ' | 'ń' | 'ň' | 'ņ' | 'ǹ' => out.push('n'),
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' | 'ơ' | 'ǒ' | 'ȍ' | 'ȏ'
-            | 'ọ' | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => {
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' | 'ơ' | 'ǒ' | 'ȍ' | 'ȏ' | 'ọ'
+            | 'ỏ' | 'ố' | 'ồ' | 'ổ' | 'ỗ' | 'ộ' | 'ớ' | 'ờ' | 'ở' | 'ỡ' | 'ợ' => {
                 out.push('o')
             }
             'ŕ' | 'ř' | 'ŗ' | 'ȑ' | 'ȓ' => out.push('r'),
             'ś' | 'š' | 'ş' | 'ŝ' | 'ș' => out.push('s'),
             'ť' | 'ţ' | 'ț' | 'ŧ' => out.push('t'),
-            'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ư' | 'ǔ' | 'ȕ'
-            | 'ȗ' | 'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => out.push('u'),
+            'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ư' | 'ǔ' | 'ȕ' | 'ȗ'
+            | 'ụ' | 'ủ' | 'ứ' | 'ừ' | 'ử' | 'ữ' | 'ự' => out.push('u'),
             'ŵ' => out.push('w'),
             'ý' | 'ÿ' | 'ŷ' | 'ỳ' | 'ỵ' | 'ỷ' | 'ỹ' => out.push('y'),
             'ź' | 'ż' | 'ž' => out.push('z'),
@@ -125,9 +126,7 @@ impl SearchQuery {
 
     pub fn matches_with_buf(&self, name: &str, buf: &mut String) -> bool {
         fold_for_search_into(name, buf);
-        self.folded_terms
-            .iter()
-            .all(|t| buf.contains(t.as_str()))
+        self.folded_terms.iter().all(|t| buf.contains(t.as_str()))
     }
 
     #[allow(dead_code)]
@@ -780,9 +779,17 @@ pub fn search_entries(
     cancel: &Arc<AtomicBool>,
 ) -> Vec<FileEntry> {
     let mut results = Vec::new();
-    search_entries_streaming(root, query, recursive, show_hidden, starred, cancel, |batch| {
-        results.extend(batch);
-    });
+    search_entries_streaming(
+        root,
+        query,
+        recursive,
+        show_hidden,
+        starred,
+        cancel,
+        |batch| {
+            results.extend(batch);
+        },
+    );
     results
 }
 
@@ -797,7 +804,10 @@ mod tests {
         assert_eq!(fold_for_search("ASCII_Name-123"), "ascii_name-123");
         // Decomposed (NFD) names, as stored by HFS+ and some tools.
         assert_eq!(fold_for_search("Cafe\u{301}"), "cafe");
-        assert_eq!(fold_for_search("Straße Œuvre Æther"), "strasse oeuvre aether");
+        assert_eq!(
+            fold_for_search("Straße Œuvre Æther"),
+            "strasse oeuvre aether"
+        );
         assert_eq!(fold_for_search("ĥĵķŵŷ ơư"), "hjkwy ou");
     }
 
@@ -817,7 +827,8 @@ mod tests {
 
     #[test]
     fn search_entries_finds_accented_and_hidden_names_with_plain_query() {
-        let root = std::env::temp_dir().join(format!("files-search-accents-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("files-search-accents-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("a/b")).unwrap();
         fs::write(root.join("a/b/Relatório Anual.pdf"), b"x").unwrap();
@@ -827,17 +838,11 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let starred = HashSet::new();
         let names = |show_hidden| {
-            let mut v: Vec<String> = search_entries(
-                &root,
-                "relatorio",
-                true,
-                show_hidden,
-                &starred,
-                &cancel,
-            )
-            .into_iter()
-            .map(|e| e.name)
-            .collect();
+            let mut v: Vec<String> =
+                search_entries(&root, "relatorio", true, show_hidden, &starred, &cancel)
+                    .into_iter()
+                    .map(|e| e.name)
+                    .collect();
             v.sort();
             v
         };

@@ -131,7 +131,10 @@ impl TabState {
     }
 
     pub fn select_range(&mut self, idx: usize) {
-        let anchor = self.anchor_index.unwrap_or(0).min(self.visible_entries.len().saturating_sub(1));
+        let anchor = self
+            .anchor_index
+            .unwrap_or(0)
+            .min(self.visible_entries.len().saturating_sub(1));
         let (start, end) = if anchor <= idx {
             (anchor, idx)
         } else {
@@ -147,7 +150,11 @@ impl TabState {
     }
 
     pub fn select_all(&mut self) {
-        self.selected_paths = self.visible_entries.iter().map(|e| e.path.clone()).collect();
+        self.selected_paths = self
+            .visible_entries
+            .iter()
+            .map(|e| e.path.clone())
+            .collect();
         if self.visible_entries.is_empty() {
             self.anchor_index = None;
             self.focused_index = None;
