@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -41,8 +41,8 @@ use crate::config::{
 };
 use crate::fs_model::{
     FileEntry, PlaceKind, VolumeInfo, has_macos_folder_tag, list_volumes, load_place_entries,
-    search_entries,
 };
+use crate::search::search_entries_streaming;
 use crate::fs_ops::{
     ClipboardMode, ConflictAction, FileClipboard, TransferBatch, TransferKind, TransferStep,
     UndoOp, compress_items, create_empty_document, create_folder, delete_permanently,
@@ -1084,25 +1084,69 @@ impl FilesWindow {
                 }
             }
 
-            let results = cx
-                .background_executor()
+            let (tx, rx) = async_channel::unbounded();
+            let search_cancel = cancel.clone();
+            cx.background_executor()
                 .spawn(async move {
-                    search_entries(&root, &query, recursive, show_hidden, &starred, &cancel)
+                    search_entries_streaming(
+                        &root,
+                        &query,
+                        recursive,
+                        show_hidden,
+                        &starred,
+                        &search_cancel,
+                        |batch| {
+                            if tx.send_blocking(batch).is_err() {
+                                search_cancel.store(true, AtomicOrdering::Relaxed);
+                            }
+                        },
+                    );
                 })
-                .await;
+                .detach();
+
+            let mut received_any = false;
+            while let Ok(batch) = rx.recv().await {
+                let first_batch = !received_any;
+                received_any = true;
+                let keep_going = weak
+                    .update(cx, |this, cx| {
+                        let Some(tab) = this.tabs.iter_mut().find(|t| t.id == tab_id) else {
+                            return false;
+                        };
+                        if tab.load_gen != generation || cancel.load(AtomicOrdering::Relaxed) {
+                            return false;
+                        }
+                        if first_batch {
+                            tab.raw_entries = batch;
+                        } else {
+                            tab.raw_entries.extend(batch);
+                        }
+                        let st = cx.global::<AppState>();
+                        tab.recompute_visible(&st.settings, &st.user_data.starred);
+                        this.enqueue_video_thumbnails(cx);
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !keep_going {
+                    cancel.store(true, AtomicOrdering::Relaxed);
+                    break;
+                }
+            }
 
             let _ = weak.update(cx, |this, cx| {
                 let Some(tab) = this.tabs.iter_mut().find(|t| t.id == tab_id) else {
                     return;
                 };
-                if tab.load_gen != generation {
+                if tab.load_gen != generation || cancel.load(AtomicOrdering::Relaxed) {
                     return;
                 }
                 tab.loading = false;
-                tab.raw_entries = results;
-                let st = cx.global::<AppState>();
-                tab.recompute_visible(&st.settings, &st.user_data.starred);
-                this.enqueue_video_thumbnails(cx);
+                if !received_any {
+                    tab.raw_entries.clear();
+                    let st = cx.global::<AppState>();
+                    tab.recompute_visible(&st.settings, &st.user_data.starred);
+                }
                 cx.notify();
             });
         })

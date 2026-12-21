@@ -11,6 +11,7 @@ mod input_dialog;
 mod preferences;
 mod progress;
 mod quicklook;
+mod search;
 mod text_input;
 mod theme;
 mod thumbnails;

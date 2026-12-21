@@ -2,17 +2,15 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use parking_lot::RwLock;
 use sysinfo::Disks;
-use walkdir::WalkDir;
 
 use crate::config::{DateFormat, SortBy, home_dir, home_dir_ref};
 use crate::i18n::tr;
+use crate::search::SearchQuery;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaceKind {
@@ -475,7 +473,7 @@ fn format_owner_group(meta: &fs::Metadata) -> (String, String) {
     (owner, group)
 }
 
-fn is_entry_hidden(_path: &Path, name: &str) -> bool {
+pub(crate) fn is_entry_hidden(_path: &Path, name: &str) -> bool {
     name.starts_with('.') || name == "Icon\r"
 }
 
@@ -639,52 +637,6 @@ fn load_trash_entries(starred: &HashSet<PathBuf>) -> Result<Vec<FileEntry>, Stri
     Ok(out)
 }
 
-pub fn search_entries(
-    root: &Path,
-    query: &str,
-    recursive: bool,
-    show_hidden: bool,
-    starred: &HashSet<PathBuf>,
-    cancel: &Arc<AtomicBool>,
-) -> Vec<FileEntry> {
-    let needle = query.trim().to_ascii_lowercase();
-    if needle.is_empty() {
-        return Vec::new();
-    }
-
-    let mut results = Vec::new();
-    let max_depth = if recursive { 6 } else { 1 };
-    let walker = WalkDir::new(root)
-        .min_depth(1)
-        .max_depth(max_depth)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|e| {
-            if cancel.load(AtomicOrdering::Relaxed) {
-                return false;
-            }
-            if show_hidden {
-                return true;
-            }
-            !e.file_name()
-                .to_str()
-                .is_some_and(|name| name.starts_with('.'))
-        });
-
-    for entry in walker.flatten() {
-        if cancel.load(AtomicOrdering::Relaxed) || results.len() >= 500 {
-            break;
-        }
-        let name = entry.file_name().to_string_lossy();
-        if name.to_ascii_lowercase().contains(&needle)
-            && let Some(fe) = FileEntry::from_path(entry.path(), starred)
-        {
-            results.push(fe);
-        }
-    }
-    results
-}
-
 pub fn sort_and_filter_entries(
     entries: &[FileEntry],
     show_hidden: bool,
@@ -693,9 +645,8 @@ pub fn sort_and_filter_entries(
     descending: bool,
     folders_first: bool,
 ) -> Vec<FileEntry> {
-    let needle = filter_query
-        .map(|q| q.trim().to_ascii_lowercase())
-        .filter(|q| !q.is_empty());
+    let needle = filter_query.and_then(SearchQuery::parse);
+    let mut fold_buf = String::new();
 
     let mut out: Vec<FileEntry> = entries
         .iter()
@@ -703,7 +654,7 @@ pub fn sort_and_filter_entries(
         .filter(|e| {
             needle
                 .as_ref()
-                .is_none_or(|q| e.name.to_ascii_lowercase().contains(q))
+                .is_none_or(|q| q.matches_with_buf(&e.name, &mut fold_buf))
         })
         .cloned()
         .collect();
@@ -1359,6 +1310,33 @@ pub fn list_volumes() -> Vec<VolumeInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filter_query_is_accent_insensitive_and_multi_term() {
+        let root = std::env::temp_dir().join(format!("files-filter-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let starred = HashSet::new();
+        let entries: Vec<FileEntry> = ["2024_Ação_Final.txt", "outro.txt"]
+            .iter()
+            .map(|n| {
+                let p = root.join(n);
+                fs::write(&p, b"x").unwrap();
+                FileEntry::from_path(&p, &starred).unwrap()
+            })
+            .collect();
+        let out = sort_and_filter_entries(
+            &entries,
+            true,
+            Some("acao 2024"),
+            SortBy::Name,
+            false,
+            false,
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].name, "2024_Ação_Final.txt");
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn natural_sorting_orders_numbers_humanly() {
