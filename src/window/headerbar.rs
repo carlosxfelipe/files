@@ -41,6 +41,7 @@ impl FilesWindow {
         let controls = window.window_controls();
         let is_maximized = window.is_maximized();
         let theme = &self.theme;
+        let win_icon_size = sp(if cfg!(target_os = "macos") { 14.0 } else { 15.0 });
         let win_btn = |id: &'static str, icon_path: &'static str| {
             div()
                 .id(id)
@@ -54,7 +55,7 @@ impl FilesWindow {
                 .justify_center()
                 .hover(|s| s.bg(theme.hover_bg))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(svg().path(icon_path).size(sp(14.0)).text_color(theme.text))
+                .child(svg().path(icon_path).size(win_icon_size).text_color(theme.text))
         };
         let mut out = Vec::new();
         for btn in buttons.iter().flatten() {
@@ -217,11 +218,12 @@ impl FilesWindow {
         #[cfg(not(target_os = "macos"))]
         let mac_left_pad = px(10.0);
 
-        let hdr_btn_size = sp(32.0);
-        let hdr_icon_size = sp(20.0);
-        let toggle_btn_w = sp(30.0);
-        let toggle_btn_h = sp(28.0);
-        let toggle_icon_size = sp(18.0);
+        let is_mac = cfg!(target_os = "macos");
+        let hdr_btn_size = sp(if is_mac { 32.0 } else { 30.0 });
+        let hdr_icon_size = sp(if is_mac { 20.0 } else { 18.0 });
+        let toggle_btn_w = sp(if is_mac { 30.0 } else { 28.0 });
+        let toggle_btn_h = sp(if is_mac { 28.0 } else { 26.0 });
+        let toggle_icon_size = sp(if is_mac { 18.0 } else { 16.0 });
 
         let icon_btn = |id: &'static str, icon: &'static str, active: bool, enabled: bool| {
             div()
