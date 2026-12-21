@@ -6,6 +6,11 @@ mod menus;
 mod sidebar;
 mod tab;
 
+pub(crate) use headerbar::{
+    apply_csd_border_and_radii, client_corner_radii, client_tiling, render_csd_drag_layer,
+    render_resize_handles, render_window_control_buttons, sync_linux_client_corners,
+};
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -15,7 +20,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, Decorations, Entity, FocusHandle,
+    App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle,
     Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
     ScrollHandle, SharedString, Window, div, img, point, prelude::*, px, rems,
 };
@@ -2301,7 +2306,6 @@ impl Focusable for FilesWindow {
 
 impl Render for FilesWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let decorations = window.window_decorations();
         let expected_theme = cx.global::<AppState>().theme_for(window.appearance());
         if expected_theme.is_dark != self.theme.is_dark
             || expected_theme.accent != self.theme.accent
@@ -2517,21 +2521,9 @@ impl Render for FilesWindow {
                 this.finish_rubber_band(cx);
             }));
 
-        let client_tiling = match decorations {
-            Decorations::Client { tiling }
-                if !window.is_fullscreen() && !window.is_maximized() =>
-            {
-                Some(tiling)
-            }
-            _ => None,
-        };
-        let corners = self.client_corner_radii(window);
-
-        #[cfg(target_os = "linux")]
-        {
-            window.set_client_inset(px(0.0));
-            window.set_client_corner_radii(corners);
-        }
+        let client_tiling = client_tiling(window);
+        let corners = client_corner_radii(window);
+        sync_linux_client_corners(window, corners);
 
         let mut content = div()
             .relative()
@@ -2544,16 +2536,7 @@ impl Render for FilesWindow {
             .overflow_hidden();
 
         if let Some(tiling) = client_tiling {
-            content = content
-                .border_color(theme.border)
-                .when(!tiling.top, |d| d.border_t_1())
-                .when(!tiling.bottom, |d| d.border_b_1())
-                .when(!tiling.left, |d| d.border_l_1())
-                .when(!tiling.right, |d| d.border_r_1())
-                .rounded_tl(corners.top_left)
-                .rounded_tr(corners.top_right)
-                .rounded_bl(corners.bottom_left)
-                .rounded_br(corners.bottom_right);
+            content = apply_csd_border_and_radii(content, tiling, corners, theme.border);
         }
 
         let main_tl = if self.sidebar_visible {
@@ -2621,7 +2604,7 @@ impl Render for FilesWindow {
         root = root.child(content);
 
         if let Some(tiling) = client_tiling {
-            root = root.children(self.render_resize_handles(tiling));
+            root = root.children(render_resize_handles(tiling));
         }
         #[cfg(not(target_os = "macos"))]
         if let Some(menu) = self.render_popup_menu(window, cx) {

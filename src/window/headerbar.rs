@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use gpui::{
-    AnimationExt, AnyElement, Context, CursorStyle, Decorations, MouseButton, ResizeEdge, Tiling,
-    Window, WindowButton, div, prelude::*, px, rems, svg,
+    AnimationExt, AnyElement, Context, Corners, CursorStyle, Decorations, Hsla, MouseButton,
+    Pixels, ResizeEdge, Styled, Tiling, Window, WindowButton, div, prelude::*, px, rems, svg,
 };
 
 use crate::app_state::{AppState, notify_all_windows_settings, sp, ui_scale};
@@ -13,183 +13,235 @@ use crate::i18n::tr;
 use super::{FilesWindow, with_folder_drop};
 use super::dialogs::{ConfirmKind, ModalDialog};
 
+pub(crate) fn client_tiling(window: &Window) -> Option<Tiling> {
+    match window.window_decorations() {
+        Decorations::Client { tiling } if !window.is_fullscreen() && !window.is_maximized() => {
+            Some(tiling)
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn client_corner_radii(window: &Window) -> Corners<Pixels> {
+    let zero = px(0.0);
+    match client_tiling(window) {
+        Some(tiling) => {
+            let r = px(12.0);
+            Corners {
+                top_left: if !tiling.top && !tiling.left { r } else { zero },
+                top_right: if !tiling.top && !tiling.right { r } else { zero },
+                bottom_left: if !tiling.bottom && !tiling.left { r } else { zero },
+                bottom_right: if !tiling.bottom && !tiling.right { r } else { zero },
+            }
+        }
+        None => Corners::all(zero),
+    }
+}
+
+pub(crate) fn sync_linux_client_corners(window: &mut Window, corners: Corners<Pixels>) {
+    #[cfg(target_os = "linux")]
+    {
+        window.set_client_inset(px(0.0));
+        window.set_client_corner_radii(corners);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (window, corners);
+}
+
+pub(crate) fn apply_csd_border_and_radii<E: Styled + FluentBuilder>(
+    d: E,
+    tiling: Tiling,
+    corners: Corners<Pixels>,
+    border_col: Hsla,
+) -> E {
+    d.border_color(border_col)
+        .when(!tiling.top, |d| d.border_t_1())
+        .when(!tiling.bottom, |d| d.border_b_1())
+        .when(!tiling.left, |d| d.border_l_1())
+        .when(!tiling.right, |d| d.border_r_1())
+        .rounded_tl(corners.top_left)
+        .rounded_tr(corners.top_right)
+        .rounded_bl(corners.bottom_left)
+        .rounded_br(corners.bottom_right)
+}
+
+pub(crate) fn render_csd_drag_layer(id: &'static str) -> AnyElement {
+    div()
+        .id(id)
+        .absolute()
+        .inset_0()
+        .on_mouse_down(MouseButton::Left, |event, window, _| {
+            if event.click_count >= 2 {
+                window.zoom_window();
+            } else {
+                window.start_window_move();
+            }
+        })
+        .on_mouse_down(MouseButton::Right, |event, window, _| {
+            window.show_window_menu(event.position);
+        })
+        .into_any_element()
+}
+
+pub(crate) fn render_window_control_buttons(
+    buttons: &[Option<WindowButton>],
+    fg: Hsla,
+    hover_bg: Hsla,
+    window: &Window,
+) -> Vec<AnyElement> {
+    let controls = window.window_controls();
+    let is_maximized = window.is_maximized();
+    let win_icon_size = sp(if cfg!(target_os = "macos") { 14.0 } else { 15.0 });
+    let win_btn = |id: &'static str, icon_path: &'static str| {
+        div()
+            .id(id)
+            .occlude()
+            .h(sp(28.0))
+            .w(sp(28.0))
+            .rounded_md()
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(|s| s.bg(hover_bg))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(svg().path(icon_path).size(win_icon_size).text_color(fg))
+    };
+    let mut out = Vec::new();
+    for btn in buttons.iter().flatten() {
+        match btn {
+            WindowButton::Minimize => {
+                if !controls.minimize || !window.is_minimizable() {
+                    continue;
+                }
+                out.push(
+                    win_btn("win-ctrl-min", "icons/window-minimize.svg")
+                        .on_click(|_, window, _| window.minimize_window())
+                        .into_any_element(),
+                );
+            }
+            WindowButton::Maximize => {
+                if !controls.maximize || !window.is_resizable() {
+                    continue;
+                }
+                let icon = if is_maximized {
+                    "icons/window-restore.svg"
+                } else {
+                    "icons/window-maximize.svg"
+                };
+                out.push(
+                    win_btn("win-ctrl-max", icon)
+                        .on_click(|_, window, _| window.zoom_window())
+                        .into_any_element(),
+                );
+            }
+            WindowButton::Close => {
+                out.push(
+                    win_btn("win-ctrl-close", "icons/close.svg")
+                        .on_click(|_, window, _| window.remove_window())
+                        .into_any_element(),
+                );
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn render_resize_handles(tiling: Tiling) -> Vec<AnyElement> {
+    let edge_size = px(4.0);
+    let corner_size = px(8.0);
+    let make_handle = |id: &'static str, edge: ResizeEdge, cursor: CursorStyle| {
+        div()
+            .id(id)
+            .occlude()
+            .absolute()
+            .cursor(cursor)
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                cx.stop_propagation();
+                window.start_window_resize(edge);
+            })
+    };
+    let mut handles = Vec::new();
+    if !tiling.top {
+        handles.push(
+            make_handle("win-resize-t", ResizeEdge::Top, CursorStyle::ResizeUpDown)
+                .top_0()
+                .left(corner_size)
+                .right(corner_size)
+                .h(edge_size)
+                .into_any_element(),
+        );
+    }
+    if !tiling.bottom {
+        handles.push(
+            make_handle("win-resize-b", ResizeEdge::Bottom, CursorStyle::ResizeUpDown)
+                .bottom_0()
+                .left(corner_size)
+                .right(corner_size)
+                .h(edge_size)
+                .into_any_element(),
+        );
+    }
+    if !tiling.left {
+        handles.push(
+            make_handle("win-resize-l", ResizeEdge::Left, CursorStyle::ResizeLeftRight)
+                .left_0()
+                .top(corner_size)
+                .bottom(corner_size)
+                .w(edge_size)
+                .into_any_element(),
+        );
+    }
+    if !tiling.right {
+        handles.push(
+            make_handle("win-resize-r", ResizeEdge::Right, CursorStyle::ResizeLeftRight)
+                .right_0()
+                .top(corner_size)
+                .bottom(corner_size)
+                .w(edge_size)
+                .into_any_element(),
+        );
+    }
+    if !tiling.top && !tiling.left {
+        handles.push(
+            make_handle("win-resize-tl", ResizeEdge::TopLeft, CursorStyle::ResizeUpLeftDownRight)
+                .top_0()
+                .left_0()
+                .size(corner_size)
+                .into_any_element(),
+        );
+    }
+    if !tiling.top && !tiling.right {
+        handles.push(
+            make_handle("win-resize-tr", ResizeEdge::TopRight, CursorStyle::ResizeUpRightDownLeft)
+                .top_0()
+                .right_0()
+                .size(corner_size)
+                .into_any_element(),
+        );
+    }
+    if !tiling.bottom && !tiling.left {
+        handles.push(
+            make_handle("win-resize-bl", ResizeEdge::BottomLeft, CursorStyle::ResizeUpRightDownLeft)
+                .bottom_0()
+                .left_0()
+                .size(corner_size)
+                .into_any_element(),
+        );
+    }
+    if !tiling.bottom && !tiling.right {
+        handles.push(
+            make_handle("win-resize-br", ResizeEdge::BottomRight, CursorStyle::ResizeUpLeftDownRight)
+                .bottom_0()
+                .right_0()
+                .size(corner_size)
+                .into_any_element(),
+        );
+    }
+    handles
+}
+
 impl FilesWindow {
-    pub(super) fn client_corner_radii(&self, window: &Window) -> gpui::Corners<gpui::Pixels> {
-        let zero = px(0.0);
-        match window.window_decorations() {
-            Decorations::Client { tiling }
-                if !window.is_fullscreen() && !window.is_maximized() =>
-            {
-                let r = px(12.0);
-                gpui::Corners {
-                    top_left: if !tiling.top && !tiling.left { r } else { zero },
-                    top_right: if !tiling.top && !tiling.right { r } else { zero },
-                    bottom_left: if !tiling.bottom && !tiling.left { r } else { zero },
-                    bottom_right: if !tiling.bottom && !tiling.right { r } else { zero },
-                }
-            }
-            _ => gpui::Corners::all(zero),
-        }
-    }
-
-    fn render_window_control_buttons(
-        &self,
-        buttons: &[Option<WindowButton>],
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let controls = window.window_controls();
-        let is_maximized = window.is_maximized();
-        let theme = &self.theme;
-        let win_icon_size = sp(if cfg!(target_os = "macos") { 14.0 } else { 15.0 });
-        let win_btn = |id: &'static str, icon_path: &'static str| {
-            div()
-                .id(id)
-                .occlude()
-                .h(sp(28.0))
-                .w(sp(28.0))
-                .rounded_md()
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .justify_center()
-                .hover(|s| s.bg(theme.hover_bg))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(svg().path(icon_path).size(win_icon_size).text_color(theme.text))
-        };
-        let mut out = Vec::new();
-        for btn in buttons.iter().flatten() {
-            match btn {
-                WindowButton::Minimize => {
-                    if !controls.minimize || !window.is_minimizable() {
-                        continue;
-                    }
-                    out.push(
-                        win_btn("win-ctrl-min", "icons/window-minimize.svg")
-                            .on_click(cx.listener(|_, _, window, _| window.minimize_window()))
-                            .into_any_element(),
-                    );
-                }
-                WindowButton::Maximize => {
-                    if !controls.maximize || !window.is_resizable() {
-                        continue;
-                    }
-                    let icon = if is_maximized {
-                        "icons/window-restore.svg"
-                    } else {
-                        "icons/window-maximize.svg"
-                    };
-                    out.push(
-                        win_btn("win-ctrl-max", icon)
-                            .on_click(cx.listener(|_, _, window, _| window.zoom_window()))
-                            .into_any_element(),
-                    );
-                }
-                WindowButton::Close => {
-                    out.push(
-                        win_btn("win-ctrl-close", "icons/close.svg")
-                            .on_click(cx.listener(|_, _, window, _| window.remove_window()))
-                            .into_any_element(),
-                    );
-                }
-            }
-        }
-        out
-    }
-
-    pub(super) fn render_resize_handles(&self, tiling: Tiling) -> Vec<AnyElement> {
-        let edge_size = px(4.0);
-        let corner_size = px(8.0);
-        let make_handle = |id: &'static str, edge: ResizeEdge, cursor: CursorStyle| {
-            div()
-                .id(id)
-                .occlude()
-                .absolute()
-                .cursor(cursor)
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    cx.stop_propagation();
-                    window.start_window_resize(edge);
-                })
-        };
-        let mut handles = Vec::new();
-        if !tiling.top {
-            handles.push(
-                make_handle("win-resize-t", ResizeEdge::Top, CursorStyle::ResizeUpDown)
-                    .top_0()
-                    .left(corner_size)
-                    .right(corner_size)
-                    .h(edge_size)
-                    .into_any_element(),
-            );
-        }
-        if !tiling.bottom {
-            handles.push(
-                make_handle("win-resize-b", ResizeEdge::Bottom, CursorStyle::ResizeUpDown)
-                    .bottom_0()
-                    .left(corner_size)
-                    .right(corner_size)
-                    .h(edge_size)
-                    .into_any_element(),
-            );
-        }
-        if !tiling.left {
-            handles.push(
-                make_handle("win-resize-l", ResizeEdge::Left, CursorStyle::ResizeLeftRight)
-                    .left_0()
-                    .top(corner_size)
-                    .bottom(corner_size)
-                    .w(edge_size)
-                    .into_any_element(),
-            );
-        }
-        if !tiling.right {
-            handles.push(
-                make_handle("win-resize-r", ResizeEdge::Right, CursorStyle::ResizeLeftRight)
-                    .right_0()
-                    .top(corner_size)
-                    .bottom(corner_size)
-                    .w(edge_size)
-                    .into_any_element(),
-            );
-        }
-        if !tiling.top && !tiling.left {
-            handles.push(
-                make_handle("win-resize-tl", ResizeEdge::TopLeft, CursorStyle::ResizeUpLeftDownRight)
-                    .top_0()
-                    .left_0()
-                    .size(corner_size)
-                    .into_any_element(),
-            );
-        }
-        if !tiling.top && !tiling.right {
-            handles.push(
-                make_handle("win-resize-tr", ResizeEdge::TopRight, CursorStyle::ResizeUpRightDownLeft)
-                    .top_0()
-                    .right_0()
-                    .size(corner_size)
-                    .into_any_element(),
-            );
-        }
-        if !tiling.bottom && !tiling.left {
-            handles.push(
-                make_handle("win-resize-bl", ResizeEdge::BottomLeft, CursorStyle::ResizeUpRightDownLeft)
-                    .bottom_0()
-                    .left_0()
-                    .size(corner_size)
-                    .into_any_element(),
-            );
-        }
-        if !tiling.bottom && !tiling.right {
-            handles.push(
-                make_handle("win-resize-br", ResizeEdge::BottomRight, CursorStyle::ResizeUpLeftDownRight)
-                    .bottom_0()
-                    .right_0()
-                    .size(corner_size)
-                    .into_any_element(),
-            );
-        }
-        handles
-    }
 
     pub(super) fn render_headerbar(
         &self,
@@ -257,7 +309,7 @@ impl FilesWindow {
             self.render_pathbar(cx).into_any_element()
         };
 
-        let corners = self.client_corner_radii(window);
+        let corners = client_corner_radii(window);
         let hdr_tl = if self.sidebar_visible {
             px(0.0)
         } else {
@@ -301,7 +353,12 @@ impl FilesWindow {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .children(self.render_window_control_buttons(&layout.left, window, cx)),
+                    .children(render_window_control_buttons(
+                        &layout.left,
+                        theme.text,
+                        theme.hover_bg,
+                        window,
+                    )),
             );
         }
 
@@ -463,7 +520,12 @@ impl FilesWindow {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .children(self.render_window_control_buttons(&layout.right, window, cx)),
+                    .children(render_window_control_buttons(
+                        &layout.right,
+                        theme.text,
+                        theme.hover_bg,
+                        window,
+                    )),
             );
         }
 
@@ -869,7 +931,7 @@ impl FilesWindow {
         window: &Window,
         _cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let corners = self.client_corner_radii(window);
+        let corners = client_corner_radii(window);
         let sb_bl = if self.sidebar_visible {
             px(0.0)
         } else {

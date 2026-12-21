@@ -243,7 +243,7 @@ impl FilesWindow {
 
         let sidebar_width = self.effective_sidebar_width(window);
         let resizing = self.sidebar_resizing.is_some();
-        let corners = self.client_corner_radii(window);
+        let corners = super::client_corner_radii(window);
 
         div()
             .w(sp(sidebar_width))

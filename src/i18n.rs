@@ -71,13 +71,22 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Folder Color" => Some("Cor da pasta"),
             "Folder Icon" => Some("Ícone da pasta"),
             "Folder name" => Some("Nome da pasta"),
+            "Full Screen" => Some("Tela cheia"),
             "Go" => Some("Ir"),
             "Grid" => Some("Grade"),
+            "Hardware-accelerated GPU UI framework used to render the entire interface." => {
+                Some("Framework de interface acelerado por GPU usado para renderizar toda a interface.")
+            }
+            "Help" => Some("Ajuda"),
             "Items in Trash can be restored or permanently deleted." => {
                 Some("Itens na Lixeira podem ser restaurados ou excluídos permanentemente.")
             }
             "Keep Both" => Some("Manter ambos"),
+            "Keyboard Shortcuts" => Some("Atalhos de teclado"),
             "Light" => Some("Claro"),
+            "Memory-safe systems programming language powering file operations and native platform bindings." => {
+                Some("Linguagem de programação de sistemas segura em memória que alimenta operações de arquivos e integrações nativas.")
+            }
             "Lowercase" => Some("minúsculas"),
             "List" => Some("Lista"),
             "Location not found" => Some("Local não encontrado"),
@@ -95,6 +104,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Quick Access" => Some("Acesso rápido"),
             "Replace existing item?" => Some("Substituir item existente?"),
             "Replacing with" => Some("Substituindo por"),
+            "Resources" => Some("Recursos"),
             "Restore" => Some("Restaurar"),
             "Restore from Trash" => Some("Restaurar da lixeira"),
             "Restored" => Some("Restaurado"),
@@ -108,6 +118,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Source Code" => Some("Código-fonte"),
             "Style" => Some("Estilo"),
             "System" => Some("Sistema"),
+            "Tabs" => Some("Abas"),
             "Tagged folders on macOS are starred automatically. Remove the tag in Finder to unstar." => {
                 Some("Pastas com etiqueta no macOS são favoritadas automaticamente. Remova a etiqueta no Finder para desfavoritar.")
             }
@@ -168,13 +179,22 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Folder Color" => Some("Color de la carpeta"),
             "Folder Icon" => Some("Icono de la carpeta"),
             "Folder name" => Some("Nombre de la carpeta"),
+            "Full Screen" => Some("Pantalla completa"),
             "Go" => Some("Ir"),
             "Grid" => Some("Cuadrícula"),
+            "Hardware-accelerated GPU UI framework used to render the entire interface." => {
+                Some("Framework de interfaz acelerado por GPU usado para renderizar toda la interfaz.")
+            }
+            "Help" => Some("Ayuda"),
             "Items in Trash can be restored or permanently deleted." => {
                 Some("Los elementos de la Papelera se pueden restaurar o eliminar permanentemente.")
             }
             "Keep Both" => Some("Conservar ambos"),
+            "Keyboard Shortcuts" => Some("Atajos de teclado"),
             "Light" => Some("Claro"),
+            "Memory-safe systems programming language powering file operations and native platform bindings." => {
+                Some("Lenguaje de programación de sistemas seguro en memoria que impulsa las operaciones de archivos y los enlaces nativos de plataforma.")
+            }
             "Lowercase" => Some("minúsculas"),
             "List" => Some("Lista"),
             "Location not found" => Some("Ubicación no encontrada"),
@@ -192,6 +212,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Quick Access" => Some("Acceso rápido"),
             "Replace existing item?" => Some("¿Reemplazar elemento existente?"),
             "Replacing with" => Some("Reemplazando con"),
+            "Resources" => Some("Recursos"),
             "Restore" => Some("Restaurar"),
             "Restore from Trash" => Some("Restaurar de la Papelera"),
             "Restored" => Some("Restaurado"),
@@ -205,6 +226,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Source Code" => Some("Código fuente"),
             "Style" => Some("Estilo"),
             "System" => Some("Sistema"),
+            "Tabs" => Some("Pestañas"),
             "Tagged folders on macOS are starred automatically. Remove the tag in Finder to unstar." => {
                 Some("Las carpetas con etiqueta en macOS se destacan automáticamente. Quita la etiqueta en Finder para quitar la estrella.")
             }

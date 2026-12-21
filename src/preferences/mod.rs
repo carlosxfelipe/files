@@ -15,6 +15,16 @@ pub fn open_native_preferences_window(cx: &mut App) {
     linux::open_native_preferences_window(cx);
 }
 
+#[cfg(not(target_os = "macos"))]
+pub fn open_shortcuts_in_preferences(cx: &mut App) {
+    linux::open_shortcuts_in_preferences(cx);
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn open_help_in_preferences(cx: &mut App) {
+    linux::open_help_in_preferences(cx);
+}
+
 pub fn sync_preferences_window(cx: &mut App) {
     #[cfg(target_os = "macos")]
     macos::sync_preferences_window(&cx.global::<AppState>().settings);

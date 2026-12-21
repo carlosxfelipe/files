@@ -21,10 +21,12 @@ use crate::thumbnails::{
 };
 use crate::window::FilesWindow;
 
+#[cfg(target_os = "macos")]
 pub struct ShortcutsWindow {
     focus_handle: FocusHandle,
 }
 
+#[cfg(target_os = "macos")]
 impl ShortcutsWindow {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
@@ -42,12 +44,14 @@ impl ShortcutsWindow {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl Focusable for ShortcutsWindow {
     fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
         self.focus_handle.clone()
     }
 }
 
+#[cfg(target_os = "macos")]
 impl Render for ShortcutsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<AppState>().theme_for(window.appearance());
