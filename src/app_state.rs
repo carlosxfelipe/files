@@ -87,8 +87,6 @@ pub struct AppState {
     pub undo_stack: Vec<UndoOp>,
     pub redo_stack: Vec<UndoOp>,
     pub windows: Vec<WeakEntity<FilesWindow>>,
-    #[cfg(target_os = "macos")]
-    pub shortcuts_window: Option<gpui::WindowHandle<crate::dialogs::ShortcutsWindow>>,
     pub about_window: Option<gpui::WindowHandle<crate::dialogs::AboutWindow>>,
     pub properties_windows: HashMap<PathBuf, gpui::WindowHandle<crate::dialogs::PropertiesWindow>>,
     pub next_window_id: u64,
@@ -106,8 +104,6 @@ impl AppState {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             windows: Vec::new(),
-            #[cfg(target_os = "macos")]
-            shortcuts_window: None,
             about_window: None,
             properties_windows: HashMap::new(),
             next_window_id: 1,
@@ -155,8 +151,6 @@ pub fn apply_app_appearance(cx: &mut App) {
 
 pub fn refresh_all_windows_theme(cx: &mut App) {
     cx.defer(|cx| {
-        #[cfg(target_os = "macos")]
-        let shortcuts = cx.global::<AppState>().shortcuts_window.clone();
         let (weak_windows, about, props) = {
             let state = cx.global_mut::<AppState>();
             state.prune_windows();
@@ -174,12 +168,6 @@ pub fn refresh_all_windows_theme(cx: &mut App) {
         crate::preferences::sync_preferences_window(cx);
         crate::help::sync_help_window_appearance(cx);
         crate::visible_columns::sync_visible_columns_window(cx);
-        #[cfg(target_os = "macos")]
-        if let Some(shortcuts) = shortcuts {
-            let _ = shortcuts.update(cx, |_, _, cx| {
-                cx.notify();
-            });
-        }
         if let Some(about) = about {
             let _ = about.update(cx, |_, _, cx| {
                 cx.notify();
@@ -371,44 +359,7 @@ pub fn open_preferences_window(cx: &mut App) {
 }
 
 pub fn open_shortcuts_window(cx: &mut App) {
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(handle) = cx.global::<AppState>().shortcuts_window.clone()
-            && handle
-                .update(cx, |_, window, _| {
-                    activate_and_deminiaturize(window);
-                })
-                .is_ok()
-        {
-            return;
-        }
-        let bounds = Bounds::centered(None, size(px(520.0), px(620.0)), cx);
-        let task = cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(440.0), px(460.0))),
-                kind: WindowKind::Normal,
-                ..base_window_options()
-            },
-            |window, cx| {
-                window.set_window_title(tr("Keyboard Shortcuts"));
-                apply_window_text_scale(window, cx);
-                cx.new(|cx| crate::dialogs::ShortcutsWindow::new(window, cx))
-            },
-        );
-        cx.spawn(async move |cx| {
-            if let Ok(handle) = task.await {
-                let _ = cx.update(|cx| {
-                    cx.global_mut::<AppState>().shortcuts_window = Some(handle);
-                });
-            }
-        })
-        .detach();
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        crate::preferences::open_shortcuts_in_preferences(cx);
-    }
+    crate::preferences::open_shortcuts_in_preferences(cx);
 }
 
 pub fn open_help_window(cx: &mut App) {

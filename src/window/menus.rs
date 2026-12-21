@@ -357,6 +357,7 @@ fn format_linux_shortcut(raw: &str) -> String {
     let rest: String = raw.chars().filter(|&c| c != '⌘' && c != '⇧').collect();
     let key = match rest.as_str() {
         "⌫" => "Backspace",
+        "Del" => "Delete",
         "/" => "?",
         other => other,
     };
