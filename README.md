@@ -60,6 +60,12 @@ Live comparison sampled on macOS (`top` / `ps`) between **Files** (`target/relea
 brew install carlosxfelipe/tap/files
 ```
 
+> **Note:** On newer Homebrew versions (6.0+), third-party taps require explicit trust before Homebrew loads their casks. If Homebrew reports that tap trust is required, trust this cask first (or trust the entire tap with `brew trust carlosxfelipe/tap`) and re-run the install command:
+>
+> ```bash
+> brew trust --cask carlosxfelipe/tap/files
+> ```
+
 Or download the `.dmg` directly from [GitHub Releases](https://github.com/carlosxfelipe/files/releases). If you install the `.dmg` manually (without Homebrew), clear the macOS quarantine attribute before opening the app:
 
 ```bash
