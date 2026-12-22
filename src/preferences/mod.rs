@@ -155,6 +155,7 @@ impl PreferencesWindow {
     ) -> AnyElement {
         div()
             .id(id)
+            .flex_shrink_0()
             .w(sp(40.0))
             .h(sp(22.0))
             .p(sp(2.0))
@@ -196,6 +197,9 @@ impl PreferencesWindow {
     ) -> AnyElement {
         div()
             .flex()
+            .flex_wrap()
+            .justify_end()
+            .max_w_full()
             .items_center()
             .gap_1p5()
             .children(options.iter().enumerate().map(|(i, &(label, val))| {
@@ -694,9 +698,17 @@ impl PreferencesWindow {
                             .items_center()
                             .justify_between()
                             .gap_4()
-                            .child(div().text_sm().text_color(theme.text).child(*label))
                             .child(
                                 div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_sm()
+                                    .text_color(theme.text)
+                                    .child(*label),
+                            )
+                            .child(
+                                div()
+                                    .flex_shrink_0()
                                     .px_2()
                                     .py_0p5()
                                     .rounded_sm()
@@ -1128,6 +1140,7 @@ impl Render for PreferencesWindow {
                     div()
                         .id("prefs-content-scroll")
                         .flex_1()
+                        .min_w_0()
                         .overflow_y_scroll()
                         .p_5()
                         .child(match self.active_tab {
@@ -1165,11 +1178,11 @@ fn open_preferences_with_tab(tab: PrefsTab, switch_if_open: bool, cx: &mut App) 
         return;
     }
 
-    let bounds = Bounds::centered(None, size(px(920.0), px(650.0)), cx);
+    let bounds = Bounds::centered(None, size(px(1020.0), px(650.0)), cx);
     let task = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(860.0), px(520.0))),
+            window_min_size: Some(size(px(980.0), px(520.0))),
             kind: WindowKind::Normal,
             #[cfg(target_os = "macos")]
             titlebar: Some(gpui::TitlebarOptions {
