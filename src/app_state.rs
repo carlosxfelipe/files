@@ -87,7 +87,6 @@ pub struct AppState {
     pub undo_stack: Vec<UndoOp>,
     pub redo_stack: Vec<UndoOp>,
     pub windows: Vec<WeakEntity<FilesWindow>>,
-    pub about_window: Option<gpui::WindowHandle<crate::dialogs::AboutWindow>>,
     pub properties_windows: HashMap<PathBuf, gpui::WindowHandle<crate::dialogs::PropertiesWindow>>,
     pub next_window_id: u64,
     pub next_tab_id: u64,
@@ -104,7 +103,6 @@ impl AppState {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             windows: Vec::new(),
-            about_window: None,
             properties_windows: HashMap::new(),
             next_window_id: 1,
             next_tab_id: 1,
@@ -151,14 +149,10 @@ pub fn apply_app_appearance(cx: &mut App) {
 
 pub fn refresh_all_windows_theme(cx: &mut App) {
     cx.defer(|cx| {
-        let (weak_windows, about, props) = {
+        let (weak_windows, props) = {
             let state = cx.global_mut::<AppState>();
             state.prune_windows();
-            (
-                state.windows.clone(),
-                state.about_window.clone(),
-                state.properties_windows.clone(),
-            )
+            (state.windows.clone(), state.properties_windows.clone())
         };
         for weak in weak_windows {
             let _ = weak.update(cx, |win, cx| {
@@ -168,11 +162,6 @@ pub fn refresh_all_windows_theme(cx: &mut App) {
         crate::preferences::sync_preferences_window(cx);
         crate::help::sync_help_window_appearance(cx);
         crate::visible_columns::sync_visible_columns_window(cx);
-        if let Some(about) = about {
-            let _ = about.update(cx, |_, _, cx| {
-                cx.notify();
-            });
-        }
         let mut stale_props = Vec::new();
         for (path, handle) in props {
             if handle.update(cx, |_, _, cx| cx.notify()).is_err() {
@@ -364,37 +353,7 @@ pub fn open_help_window(cx: &mut App) {
 }
 
 pub fn open_about_window(cx: &mut App) {
-    if let Some(handle) = cx.global::<AppState>().about_window.clone()
-        && handle
-            .update(cx, |_, window, _| {
-                activate_and_deminiaturize(window);
-            })
-            .is_ok()
-    {
-        return;
-    }
-    let bounds = Bounds::centered(None, size(px(420.0), px(340.0)), cx);
-    let task = cx.open_window(
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            kind: WindowKind::Normal,
-            is_resizable: false,
-            ..base_window_options()
-        },
-        |window, cx| {
-            window.set_window_title(tr("About Files"));
-            apply_window_text_scale(window, cx);
-            cx.new(|cx| crate::dialogs::AboutWindow::new(window, cx))
-        },
-    );
-    cx.spawn(async move |cx| {
-        if let Ok(handle) = task.await {
-            let _ = cx.update(|cx| {
-                cx.global_mut::<AppState>().about_window = Some(handle);
-            });
-        }
-    })
-    .detach();
+    crate::preferences::open_about_in_preferences(cx);
 }
 
 pub fn open_properties_window(

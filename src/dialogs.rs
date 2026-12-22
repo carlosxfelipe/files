@@ -6,8 +6,7 @@ use gpui::{
 };
 
 use crate::app_state::{
-    AppState, HELP_REPO_URL, activate_and_deminiaturize, notify_all_windows_user_data, sp,
-    spawn_new_window,
+    AppState, activate_and_deminiaturize, notify_all_windows_user_data, sp, spawn_new_window,
 };
 use crate::assets::{ADWAITA_FOLDER_ICONS, FOLDER_COLOR_SWATCHES, resolve_adwaita_folder_icon};
 use crate::config::CustomFolderIcon;
@@ -20,104 +19,6 @@ use crate::thumbnails::{
     needs_raster_cache,
 };
 use crate::window::FilesWindow;
-
-pub struct AboutWindow {
-    focus_handle: FocusHandle,
-}
-
-impl AboutWindow {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let focus_handle = cx.focus_handle();
-        focus_handle.focus(window, cx);
-        cx.observe_window_appearance(window, |_, _, cx| cx.notify())
-            .detach();
-        Self { focus_handle }
-    }
-
-    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, _cx: &mut Context<Self>) {
-        let ks = &event.keystroke;
-        if ks.key == "escape"
-            || (crate::app_state::is_secondary_modifier(&ks.modifiers) && ks.key == "w")
-        {
-            window.remove_window();
-        }
-    }
-}
-
-impl Focusable for AboutWindow {
-    fn focus_handle(&self, _cx: &gpui::App) -> FocusHandle {
-        self.focus_handle.clone()
-    }
-}
-
-impl Render for AboutWindow {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<AppState>().theme_for(window.appearance());
-
-        div()
-            .id("about-root")
-            .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(Self::on_key_down))
-            .size_full()
-            .bg(theme.window_bg)
-            .text_color(theme.text)
-            .p_6()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .child(img("icons/app.svg").size(sp(72.0)))
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(gpui::FontWeight::BOLD)
-                    .child(tr("Files")),
-            )
-            .child(
-                div()
-                    .px_2p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(theme.accent.opacity(0.18))
-                    .text_color(theme.accent)
-                    .text_xs()
-                    .child(format!("v{} · Rust + GPUI", env!("CARGO_PKG_VERSION"))),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_secondary)
-                    .text_center()
-                    .child(tr("Access and organize files")),
-            )
-            .child(
-                div()
-                    .id("about-repo")
-                    .mt_1()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .bg(theme.text.opacity(0.08))
-                    .hover(|s| s.bg(theme.text.opacity(0.14)))
-                    .cursor_pointer()
-                    .text_xs()
-                    .text_color(theme.accent)
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(|_, _, _| {
-                        let _ = open::that_detached(HELP_REPO_URL);
-                    })
-                    .child("github.com/carlosxfelipe/files"),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_muted)
-                    .text_center()
-                    .child("Inspired by GNOME Files (Nautilus 51) · GPL-3.0-or-later"),
-            )
-    }
-}
 
 pub struct PropertiesWindow {
     focus_handle: FocusHandle,

@@ -2,13 +2,13 @@ use std::cell::RefCell;
 
 use gpui::{
     AnyElement, App, Bounds, Context, Decorations, FocusHandle, Focusable, Hsla, KeyDownEvent,
-    Length, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, prelude::*, px,
-    size, svg,
+    Length, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, div, img, prelude::*,
+    px, size, svg,
 };
 
 use crate::app_state::{
-    AppState, activate_and_deminiaturize, apply_window_text_scale, base_window_options,
-    is_secondary_modifier, notify_all_windows_settings, sp,
+    AppState, HELP_REPO_URL, activate_and_deminiaturize, apply_window_text_scale,
+    base_window_options, is_secondary_modifier, notify_all_windows_settings, sp,
 };
 use crate::config::{ClickPolicy, ColorScheme, DateFormat, QuickAccessItem, SortBy, ViewKind};
 use crate::i18n::tr;
@@ -32,6 +32,7 @@ pub enum PrefsTab {
     QuickAccess,
     Shortcuts,
     Help,
+    About,
 }
 
 #[derive(Clone, Copy)]
@@ -711,7 +712,7 @@ impl PreferencesWindow {
             }))
     }
 
-    fn render_help(&self, theme: &PrefsTheme) -> impl IntoElement {
+    fn render_tech_rows(&self, theme: &PrefsTheme) -> Vec<AnyElement> {
         let link_row =
             |id: &'static str, title: &'static str, desc: &'static str, url: &'static str| {
                 div()
@@ -755,26 +756,123 @@ impl PreferencesWindow {
                     .into_any_element()
             };
 
+        vec![
+            link_row(
+                "help-rust",
+                "Rust",
+                tr(
+                    "Memory-safe systems programming language powering file operations and native platform bindings.",
+                ),
+                RUST_URL,
+            ),
+            link_row(
+                "help-gpui",
+                "GPUI",
+                tr("Hardware-accelerated GPU UI framework used to render the entire interface."),
+                GPUI_URL,
+            ),
+        ]
+    }
+
+    fn render_help(&self, _theme: &PrefsTheme) -> impl IntoElement {
+        div().flex().flex_col().gap_5()
+    }
+
+    fn render_about(&self, theme: &PrefsTheme) -> impl IntoElement {
+        let repo_pill = |id: &'static str, label: &'static str, url: &'static str| {
+            div()
+                .id(id)
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .bg(theme.text.opacity(0.08))
+                .hover(|s| s.bg(theme.text.opacity(0.14)))
+                .cursor_pointer()
+                .text_xs()
+                .text_color(theme.accent)
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .child(label)
+                .child(
+                    svg()
+                        .path("icons/open-link.svg")
+                        .size(sp(12.0))
+                        .text_color(theme.accent),
+                )
+                .on_click(move |_, _, _| {
+                    let _ = open::that_detached(url);
+                })
+        };
+
+        let about_card = div()
+            .w_full()
+            .p_6()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2p5()
+            .child(img("icons/app.svg").size(sp(64.0)))
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_color(theme.text)
+                    .child(tr("Files")),
+            )
+            .child(
+                div()
+                    .px_2p5()
+                    .py_0p5()
+                    .rounded_full()
+                    .bg(theme.accent.opacity(0.18))
+                    .text_color(theme.accent)
+                    .text_xs()
+                    .child(format!("v{} · Rust + GPUI", env!("CARGO_PKG_VERSION"))),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_muted)
+                    .text_center()
+                    .child(tr("Access and organize files")),
+            )
+            .child(
+                div()
+                    .mt_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(repo_pill(
+                        "prefs-about-repo",
+                        "github.com/carlosxfelipe/files",
+                        HELP_REPO_URL,
+                    ))
+                    .child(repo_pill(
+                        "prefs-about-upstream",
+                        "gitlab.gnome.org/GNOME/nautilus",
+                        "https://gitlab.gnome.org/GNOME/nautilus",
+                    )),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.text_muted)
+                    .text_center()
+                    .child("Inspired by GNOME Files (Nautilus 51) · GPL-3.0-or-later"),
+            )
+            .into_any_element();
+
         div()
             .flex()
             .flex_col()
             .gap_5()
+            .child(Self::render_section(tr("General"), vec![about_card], theme))
             .child(Self::render_section(
-                tr("Resources"),
-                vec![
-                    link_row(
-                        "help-rust",
-                        "Rust",
-                        tr("Memory-safe systems programming language powering file operations and native platform bindings."),
-                        RUST_URL,
-                    ),
-                    link_row(
-                        "help-gpui",
-                        "GPUI",
-                        tr("Hardware-accelerated GPU UI framework used to render the entire interface."),
-                        GPUI_URL,
-                    ),
-                ],
+                tr("Technologies"),
+                self.render_tech_rows(theme),
                 theme,
             ))
     }
@@ -814,6 +912,7 @@ impl Render for PreferencesWindow {
                 tr("Keyboard Shortcuts"),
             ),
             (PrefsTab::Help, "icons/help.svg", tr("Help")),
+            (PrefsTab::About, "icons/info.svg", tr("About")),
         ];
 
         let title = match self.active_tab {
@@ -822,6 +921,7 @@ impl Render for PreferencesWindow {
             PrefsTab::QuickAccess => tr("Quick Access"),
             PrefsTab::Shortcuts => tr("Keyboard Shortcuts"),
             PrefsTab::Help => tr("Help"),
+            PrefsTab::About => tr("About"),
         };
 
         let is_fullscreen = window.is_fullscreen();
@@ -1040,6 +1140,7 @@ impl Render for PreferencesWindow {
                             }
                             PrefsTab::Shortcuts => self.render_shortcuts(&theme).into_any_element(),
                             PrefsTab::Help => self.render_help(&theme).into_any_element(),
+                            PrefsTab::About => self.render_about(&theme).into_any_element(),
                         }),
                 ),
         )
@@ -1110,6 +1211,10 @@ pub fn open_shortcuts_in_preferences(cx: &mut App) {
 
 pub fn open_help_in_preferences(cx: &mut App) {
     open_preferences_with_tab(PrefsTab::Help, true, cx);
+}
+
+pub fn open_about_in_preferences(cx: &mut App) {
+    open_preferences_with_tab(PrefsTab::About, true, cx);
 }
 
 pub fn sync_preferences_window(cx: &mut App) {

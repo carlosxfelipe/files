@@ -35,6 +35,7 @@ fn translate_for_locale(loc: &str, msgid: &str) -> Option<&'static str> {
 fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
     match locale {
         "pt_BR" | "pt" => match msgid {
+            "About" => Some("Sobre"),
             "All items in the Trash will be permanently lost." => {
                 Some("Todos os itens da Lixeira serão perdidos permanentemente.")
             }
@@ -106,7 +107,6 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Quick Access" => Some("Acesso rápido"),
             "Replace existing item?" => Some("Substituir item existente?"),
             "Replacing with" => Some("Substituindo por"),
-            "Resources" => Some("Recursos"),
             "Restore" => Some("Restaurar"),
             "Restore from Trash" => Some("Restaurar da lixeira"),
             "Restored" => Some("Restaurado"),
@@ -126,6 +126,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
                     "Pastas com etiqueta no macOS são favoritadas automaticamente. Remova a etiqueta no Finder para desfavoritar.",
                 )
             }
+            "Technologies" => Some("Tecnologias"),
             "Text Document" => Some("Documento de texto"),
             "Title Case" => Some("Iniciais"),
             "Toggle Sidebar" => Some("Alternar barra lateral"),
@@ -159,6 +160,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             _ => None,
         },
         "es" => match msgid {
+            "About" => Some("Acerca de"),
             "All items in the Trash will be permanently lost." => {
                 Some("Todos los elementos de la Papelera se perderán permanentemente.")
             }
@@ -226,7 +228,6 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
             "Quick Access" => Some("Acceso rápido"),
             "Replace existing item?" => Some("¿Reemplazar elemento existente?"),
             "Replacing with" => Some("Reemplazando con"),
-            "Resources" => Some("Recursos"),
             "Restore" => Some("Restaurar"),
             "Restore from Trash" => Some("Restaurar de la Papelera"),
             "Restored" => Some("Restaurado"),
@@ -246,6 +247,7 @@ fn lookup_fallback(locale: &str, msgid: &str) -> Option<&'static str> {
                     "Las carpetas con etiqueta en macOS se destacan automáticamente. Quita la etiqueta en Finder para quitar la estrella.",
                 )
             }
+            "Technologies" => Some("Tecnologías"),
             "Text Document" => Some("Documento de texto"),
             "Title Case" => Some("Iniciais"),
             "Toggle Sidebar" => Some("Alternar barra lateral"),
