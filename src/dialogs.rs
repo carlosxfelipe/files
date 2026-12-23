@@ -13,6 +13,9 @@ use crate::config::CustomFolderIcon;
 use crate::fs_model::{FileEntry, PlaceKind, format_size, format_timestamp};
 use crate::fs_ops::calculate_folder_stats;
 use crate::i18n::tr;
+use crate::system_icons::{
+    SystemIconSource, generate_system_icon, resolve_linux_raster_icon, system_icon_task,
+};
 use crate::thumbnails::{
     app_icon_key, custom_image_thumb_key, existing_cached_thumbnail, finder_folder_icon_key,
     generate_app_icon_thumbnail, generate_custom_image_thumbnail, is_supported_custom_icon_image,
@@ -117,46 +120,69 @@ impl PropertiesWindow {
         cx.notify();
     }
 
-    fn refresh_cached_icon(&mut self, cx: &mut Context<Self>) {
+    pub fn refresh_cached_icon(&mut self, cx: &mut Context<Self>) {
         enum PropsIconTask {
             MacOs(crate::thumbnails::VideoThumbKey),
             CustomImage(crate::thumbnails::VideoThumbKey),
+            System(crate::thumbnails::VideoThumbKey, SystemIconSource),
         }
 
-        let (custom_icon, custom_color) = {
-            let ud = &cx.global::<AppState>().user_data;
+        let (use_system_icons, custom_icon, custom_color) = {
+            let state = cx.global::<AppState>();
             (
-                ud.custom_folder_icons.get(&self.entry.path).cloned(),
-                ud.custom_folder_colors.get(&self.entry.path).cloned(),
+                state.settings.use_system_icons,
+                state
+                    .user_data
+                    .custom_folder_icons
+                    .get(&self.entry.path)
+                    .cloned(),
+                state
+                    .user_data
+                    .custom_folder_colors
+                    .get(&self.entry.path)
+                    .cloned(),
             )
         };
 
-        let task = if let Some(k) = app_icon_key(&self.entry) {
-            Some(PropsIconTask::MacOs(k))
-        } else if self.entry.is_dir {
-            match custom_icon {
-                Some(CustomFolderIcon::Image(img_path)) if needs_raster_cache(&img_path) => {
-                    custom_image_thumb_key(&img_path).map(PropsIconTask::CustomImage)
-                }
-                Some(_) => None,
-                None if custom_color.is_some() => None,
-                None => finder_folder_icon_key(&self.entry).map(PropsIconTask::MacOs),
+        let task = match custom_icon {
+            Some(CustomFolderIcon::Image(img_path)) if needs_raster_cache(&img_path) => {
+                custom_image_thumb_key(&img_path).map(PropsIconTask::CustomImage)
             }
-        } else {
-            None
+            Some(_) => None,
+            None if custom_color.is_some() => None,
+            None if use_system_icons => {
+                system_icon_task(&self.entry).map(|(k, src)| PropsIconTask::System(k, src))
+            }
+            None => {
+                if let Some(k) = app_icon_key(&self.entry) {
+                    Some(PropsIconTask::MacOs(k))
+                } else if self.entry.is_dir {
+                    finder_folder_icon_key(&self.entry).map(PropsIconTask::MacOs)
+                } else {
+                    None
+                }
+            }
         };
 
         let Some(task) = task else {
             self.cached_icon_png = None;
+            cx.notify();
             return;
         };
 
-        let (key, is_custom_img) = match task {
-            PropsIconTask::MacOs(k) => (k, false),
-            PropsIconTask::CustomImage(k) => (k, true),
+        enum TaskAction {
+            MacOs(crate::thumbnails::VideoThumbKey),
+            CustomImage(crate::thumbnails::VideoThumbKey),
+            System(crate::thumbnails::VideoThumbKey, SystemIconSource),
+        }
+        let (key, action) = match task {
+            PropsIconTask::MacOs(k) => (k.clone(), TaskAction::MacOs(k)),
+            PropsIconTask::CustomImage(k) => (k.clone(), TaskAction::CustomImage(k)),
+            PropsIconTask::System(k, src) => (k.clone(), TaskAction::System(k, src)),
         };
         if let Some(existing) = existing_cached_thumbnail(&key) {
             self.cached_icon_png = Some(existing);
+            cx.notify();
             return;
         }
         self.cached_icon_png = None;
@@ -164,10 +190,10 @@ impl PropertiesWindow {
             let png = cx
                 .background_executor()
                 .spawn(async move {
-                    if is_custom_img {
-                        generate_custom_image_thumbnail(&key)
-                    } else {
-                        generate_app_icon_thumbnail(&key)
+                    match action {
+                        TaskAction::MacOs(k) => generate_app_icon_thumbnail(&k),
+                        TaskAction::CustomImage(k) => generate_custom_image_thumbnail(&k),
+                        TaskAction::System(k, src) => generate_system_icon(&k, &src),
                     }
                 })
                 .await;
@@ -223,11 +249,12 @@ impl Focusable for PropertiesWindow {
 
 impl Render for PropertiesWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (theme, date_fmt, custom_icon, custom_color) = {
+        let (theme, date_fmt, use_system_icons, custom_icon, custom_color) = {
             let state = cx.global::<AppState>();
             (
                 state.theme_for(window.appearance()),
                 state.settings.date_format,
+                state.settings.use_system_icons,
                 state
                     .user_data
                     .custom_folder_icons
@@ -250,6 +277,11 @@ impl Render for PropertiesWindow {
                 .is_some_and(|e| e.eq_ignore_ascii_case("app"));
         let can_customize_icon = entry.is_dir && !is_app_bundle;
 
+        let fallback_icon_asset = if use_system_icons {
+            entry.plain_adwaita_icon_path()
+        } else {
+            entry.adwaita_icon_path()
+        };
         let (header_icon_src, header_icon_contain): (gpui::ImageSource, bool) = match &custom_icon {
             Some(CustomFolderIcon::Adwaita(asset)) => {
                 if let Some(static_asset) = resolve_adwaita_folder_icon(asset) {
@@ -262,7 +294,7 @@ impl Render for PropertiesWindow {
                 } else {
                     (
                         theme
-                            .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                            .themed_icon_path_with_color(fallback_icon_asset, custom_hex)
                             .into(),
                         false,
                     )
@@ -275,7 +307,7 @@ impl Render for PropertiesWindow {
                     } else {
                         (
                             theme
-                                .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                                .themed_icon_path_with_color(fallback_icon_asset, custom_hex)
                                 .into(),
                             false,
                         )
@@ -285,7 +317,7 @@ impl Render for PropertiesWindow {
                 } else {
                     (
                         theme
-                            .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                            .themed_icon_path_with_color(fallback_icon_asset, custom_hex)
                             .into(),
                         false,
                     )
@@ -295,10 +327,23 @@ impl Render for PropertiesWindow {
                 if custom_hex.is_some() {
                     (
                         theme
-                            .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                            .themed_icon_path_with_color(fallback_icon_asset, custom_hex)
                             .into(),
                         false,
                     )
+                } else if use_system_icons {
+                    if let Some(raster_path) = resolve_linux_raster_icon(entry) {
+                        (raster_path.into(), true)
+                    } else if let Some(ref cached) = self.cached_icon_png {
+                        (cached.clone().into(), true)
+                    } else {
+                        (
+                            theme
+                                .themed_icon_path(entry.plain_adwaita_icon_path())
+                                .into(),
+                            false,
+                        )
+                    }
                 } else if let Some(ref cached) = self.cached_icon_png {
                     (cached.clone().into(), true)
                 } else {

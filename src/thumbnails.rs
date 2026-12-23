@@ -335,7 +335,10 @@ pub fn custom_image_thumb_key(path: &Path) -> Option<VideoThumbKey> {
 }
 
 #[cfg(target_os = "macos")]
-fn save_ns_image_as_png(icon: &objc2_app_kit::NSImage, out_png: &Path) -> Option<PathBuf> {
+pub(crate) fn save_ns_image_as_png(
+    icon: &objc2_app_kit::NSImage,
+    out_png: &Path,
+) -> Option<PathBuf> {
     use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
     use objc2_foundation::{NSDictionary, NSSize};
 
@@ -377,7 +380,7 @@ pub fn generate_app_icon_thumbnail(_key: &VideoThumbKey) -> Option<PathBuf> {
     None
 }
 
-fn render_svg_to_png(svg_path: &Path, out_png: &Path) -> Option<PathBuf> {
+pub(crate) fn render_svg_to_png(svg_path: &Path, out_png: &Path) -> Option<PathBuf> {
     let svg_bytes = fs::read(svg_path).ok()?;
     let mut opts = resvg::usvg::Options::default();
     opts.resources_dir = svg_path.parent().map(Path::to_path_buf);

@@ -6153,6 +6153,12 @@ msgstr "selecionados"
 msgid "Apply to All"
 msgstr "Aplicar a Tudo"
 
+msgid "Use System Icons"
+msgstr "Usar ícones do sistema"
+
+msgid "Use native icons from the operating system instead of built-in icons"
+msgstr "Usar ícones nativos do sistema operacional em vez dos ícones integrados"
+
 #~ msgid "A folder cannot be called “.”"
 #~ msgstr "Uma pasta não pode se chamar “.”"
 

@@ -281,6 +281,7 @@ pub struct Settings {
     pub always_use_location_entry: bool,
     pub recursive_search: bool,
     pub show_image_thumbnails: bool,
+    pub use_system_icons: bool,
     pub sidebar_visible: bool,
     pub sidebar_width: f32,
     pub quick_access: QuickAccessSettings,
@@ -309,6 +310,7 @@ impl Default for Settings {
             always_use_location_entry: false,
             recursive_search: true,
             show_image_thumbnails: true,
+            use_system_icons: false,
             sidebar_visible: true,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             quick_access: QuickAccessSettings::default(),
@@ -543,6 +545,8 @@ struct CachedUserDirPaths {
     music: Option<PathBuf>,
     pictures: Option<PathBuf>,
     videos: Option<PathBuf>,
+    public: Option<PathBuf>,
+    templates: Option<PathBuf>,
 }
 
 fn cached_user_dirs() -> &'static CachedUserDirPaths {
@@ -564,6 +568,8 @@ fn cached_user_dirs() -> &'static CachedUserDirPaths {
             music: candidate(ud.as_ref().and_then(|u| u.audio_dir()), "Music"),
             pictures: candidate(ud.as_ref().and_then(|u| u.picture_dir()), "Pictures"),
             videos: candidate(ud.as_ref().and_then(|u| u.video_dir()), "Videos"),
+            public: candidate(ud.as_ref().and_then(|u| u.public_dir()), "Public"),
+            templates: candidate(ud.as_ref().and_then(|u| u.template_dir()), "Templates"),
             home,
         }
     })
@@ -585,6 +591,8 @@ pub struct StandardDirs {
     pub music: Option<PathBuf>,
     pub pictures: Option<PathBuf>,
     pub videos: Option<PathBuf>,
+    pub public: Option<PathBuf>,
+    pub templates: Option<PathBuf>,
 }
 
 pub fn standard_dirs() -> StandardDirs {
@@ -602,6 +610,8 @@ pub fn standard_dirs() -> StandardDirs {
         music: check(&cached.music, "Music"),
         pictures: check(&cached.pictures, "Pictures"),
         videos: check(&cached.videos, "Videos"),
+        public: check(&cached.public, "Public"),
+        templates: check(&cached.templates, "Templates"),
         home: cached.home.clone(),
     }
 }
@@ -614,10 +624,12 @@ mod tests {
     fn quick_access_defaults_all_visible_and_roundtrips() {
         let mut settings: Settings =
             serde_json::from_str("{}").expect("deserialize empty settings");
+        assert!(!settings.use_system_icons);
         for item in QuickAccessItem::ALL {
             assert!(settings.quick_access.is_visible(item));
         }
 
+        settings.use_system_icons = true;
         settings
             .quick_access
             .set_visible(QuickAccessItem::Applications, false);
@@ -634,6 +646,7 @@ mod tests {
         let json = serde_json::to_string(&settings).expect("serialize settings");
         let parsed: Settings = serde_json::from_str(&json).expect("deserialize settings");
         assert_eq!(parsed.quick_access, settings.quick_access);
+        assert!(parsed.use_system_icons);
     }
 
     #[test]

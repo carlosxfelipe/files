@@ -101,11 +101,28 @@ impl Focusable for ConflictDialogWindow {
 
 impl Render for ConflictDialogWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let use_system_icons = cx.global::<AppState>().settings.use_system_icons;
         let theme = cx.global::<AppState>().theme_for(window.appearance());
+        let sys_icon = use_system_icons
+            .then(|| crate::system_icons::resolve_linux_generic_icon(self.is_dir))
+            .flatten();
         let icon_asset = if self.is_dir {
             theme.themed_icon_path("adwaita/places/folder.svg")
         } else {
             "adwaita/mimetypes/text-x-generic.svg".into()
+        };
+        let icon_el = if let Some(path) = sys_icon {
+            gpui::img(path)
+                .size(sp(48.0))
+                .object_fit(gpui::ObjectFit::Contain)
+                .flex_shrink_0()
+                .into_any_element()
+        } else {
+            svg()
+                .path(icon_asset)
+                .size(sp(48.0))
+                .flex_shrink_0()
+                .into_any_element()
         };
 
         div()
@@ -121,64 +138,59 @@ impl Render for ConflictDialogWindow {
             .justify_between()
             .gap_4()
             .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap_4()
-                    .child(svg().path(icon_asset).size(sp(48.0)).flex_shrink_0())
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(self.message.clone()),
-                            )
-                            .child(
-                                div()
-                                    .id("conflict-apply-all")
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .cursor_pointer()
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.apply_all = !this.apply_all;
-                                        cx.notify();
-                                    }))
-                                    .child(
-                                        div()
-                                            .size(sp(16.0))
-                                            .rounded(sp(4.0))
-                                            .border_1()
-                                            .border_color(if self.apply_all {
-                                                theme.accent
-                                            } else {
-                                                theme.border
-                                            })
-                                            .bg(if self.apply_all {
-                                                theme.accent
-                                            } else {
-                                                theme.card_bg
-                                            })
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .text_xs()
-                                            .text_color(theme.accent_fg)
-                                            .child(if self.apply_all { "✓" } else { "" }),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.text_secondary)
-                                            .child(tr("Apply to All")),
-                                    ),
-                            ),
-                    ),
+                div().flex().items_start().gap_4().child(icon_el).child(
+                    div()
+                        .flex_1()
+                        .flex()
+                        .flex_col()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .child(self.message.clone()),
+                        )
+                        .child(
+                            div()
+                                .id("conflict-apply-all")
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.apply_all = !this.apply_all;
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .size(sp(16.0))
+                                        .rounded(sp(4.0))
+                                        .border_1()
+                                        .border_color(if self.apply_all {
+                                            theme.accent
+                                        } else {
+                                            theme.border
+                                        })
+                                        .bg(if self.apply_all {
+                                            theme.accent
+                                        } else {
+                                            theme.card_bg
+                                        })
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_xs()
+                                        .text_color(theme.accent_fg)
+                                        .child(if self.apply_all { "✓" } else { "" }),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.text_secondary)
+                                        .child(tr("Apply to All")),
+                                ),
+                        ),
+                ),
             )
             .child(
                 div()

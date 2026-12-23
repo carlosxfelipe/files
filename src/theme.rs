@@ -100,6 +100,8 @@ pub enum SystemAppearanceEvent {
     AccentColorChanged,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     TextScaleChanged,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    IconThemeChanged,
 }
 
 #[cfg(target_os = "linux")]
@@ -262,6 +264,14 @@ pub fn observe_system_colors(tx: async_channel::Sender<SystemAppearanceEvent>) {
                 *ACCENT_RGB_CACHE.write() = Some(query_system_accent_rgb());
                 if tx
                     .try_send(SystemAppearanceEvent::AccentColorChanged)
+                    .is_err()
+                {
+                    break;
+                }
+            } else if trimmed.starts_with("icon-theme:") {
+                crate::system_icons::invalidate_linux_icon_theme_cache();
+                if tx
+                    .try_send(SystemAppearanceEvent::IconThemeChanged)
                     .is_err()
                 {
                     break;

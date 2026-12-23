@@ -164,7 +164,10 @@ pub fn refresh_all_windows_theme(cx: &mut App) {
         crate::visible_columns::sync_visible_columns_window(cx);
         let mut stale_props = Vec::new();
         for (path, handle) in props {
-            if handle.update(cx, |_, _, cx| cx.notify()).is_err() {
+            if handle
+                .update(cx, |win, _, cx| win.refresh_cached_icon(cx))
+                .is_err()
+            {
                 stale_props.push(path);
             }
         }

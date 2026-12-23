@@ -12,6 +12,7 @@ mod preferences;
 mod progress;
 mod quicklook;
 mod search;
+mod system_icons;
 mod text_input;
 mod theme;
 mod thumbnails;
@@ -189,7 +190,8 @@ fn main() {
         cx.spawn(async move |cx| {
             while let Ok(event) = rx.recv().await {
                 let _ = cx.update(|cx| match event {
-                    crate::theme::SystemAppearanceEvent::AccentColorChanged => {
+                    crate::theme::SystemAppearanceEvent::AccentColorChanged
+                    | crate::theme::SystemAppearanceEvent::IconThemeChanged => {
                         app_state::refresh_all_windows_theme(cx);
                     }
                     crate::theme::SystemAppearanceEvent::TextScaleChanged => {

@@ -59,6 +59,7 @@ impl FilesWindow {
 
         let entries = tab.visible_entries.clone();
         let selected = tab.selected_paths.clone();
+        let use_system_icons = settings.use_system_icons;
         let (custom_icons, custom_colors) = {
             let ud = &cx.global::<AppState>().user_data;
             (
@@ -112,10 +113,10 @@ impl FilesWindow {
             let owner_str = entry.owner.clone();
             let group_str = entry.group.clone();
             let perm_str = entry.permissions_text.clone();
-            let icon_path = theme.themed_icon_path(entry.adwaita_icon_path());
-            let drag_icon = icon_path.clone();
-            let custom_or_app_icon =
-                self.resolve_custom_folder_icon(&entry, &custom_icons, &custom_colors);
+            let (resolved_icon, resolved_contain) =
+                self.resolve_entry_icon(&entry, use_system_icons, &custom_icons, &custom_colors);
+            let drag_icon = resolved_icon.clone();
+            let drag_contain = resolved_contain;
             let entry_name = entry.name;
 
             let drag_paths = if is_selected && !selected_all_paths.is_empty() {
@@ -165,9 +166,10 @@ impl FilesWindow {
                             DraggedFiles { paths: drag_paths },
                             move |_, cursor_offset, _, cx| {
                                 let label = drag_label.clone();
-                                let icon_path = drag_icon.clone();
+                                let icon_source = drag_icon.clone();
                                 cx.new(move |_| DragFilesPreview {
-                                    icon_path,
+                                    icon_source,
+                                    contain: drag_contain,
                                     label,
                                     count: drag_count,
                                     cursor_offset,
@@ -220,23 +222,17 @@ impl FilesWindow {
                             .flex()
                             .items_center()
                             .gap_2p5()
-                            .child(if let Some((icon_src, contain)) = custom_or_app_icon {
-                                let mut el = img(icon_src).size(sp(20.0));
-                                if contain {
+                            .child({
+                                let mut el = img(resolved_icon).size(sp(20.0));
+                                if resolved_contain {
                                     el = el.object_fit(gpui::ObjectFit::Contain);
                                 }
                                 el
-                            } else {
-                                img(icon_path).size(sp(20.0))
                             })
                             .child(
                                 div()
                                     .text_sm()
-                                    .font_weight(if is_selected {
-                                        gpui::FontWeight::SEMIBOLD
-                                    } else {
-                                        gpui::FontWeight::NORMAL
-                                    })
+                                    .font_weight(gpui::FontWeight::NORMAL)
                                     .truncate()
                                     .child(entry_name),
                             ),

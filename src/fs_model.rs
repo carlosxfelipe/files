@@ -306,6 +306,14 @@ impl FileEntry {
     }
 
     pub fn adwaita_icon_path(&self) -> &'static str {
+        self.adwaita_icon_path_inner(true)
+    }
+
+    pub fn plain_adwaita_icon_path(&self) -> &'static str {
+        self.adwaita_icon_path_inner(false)
+    }
+
+    fn adwaita_icon_path_inner(&self, include_custom_folder_names: bool) -> &'static str {
         if self.is_dir {
             let home = home_dir_ref();
             if self.path == home {
@@ -321,9 +329,14 @@ impl FileEntry {
                     "Videos" | "Movies" => return "adwaita/places/folder-videos.svg",
                     "Public" => return "adwaita/places/folder-publicshare.svg",
                     "Templates" => return "adwaita/places/folder-templates.svg",
-                    "Projects" | "Desenvolvimento" => return "adwaita/places/folder-projects.svg",
+                    "Projects" | "Desenvolvimento" if include_custom_folder_names => {
+                        return "adwaita/places/folder-projects.svg";
+                    }
                     _ => {}
                 }
+            }
+            if !include_custom_folder_names {
+                return "adwaita/places/folder.svg";
             }
             return match self.name.to_ascii_lowercase().as_str() {
                 "flutter" | "dart" => "adwaita/places/folder-flutter.svg",

@@ -201,7 +201,15 @@ impl FilesWindow {
                     .into_any_element()
             }
             ModalDialog::Conflict(info) => {
-                let show_thumbs = cx.global::<AppState>().settings.show_image_thumbnails;
+                let (show_thumbs, use_system_icons, custom_icons, custom_colors) = {
+                    let st = cx.global::<AppState>();
+                    (
+                        st.settings.show_image_thumbnails,
+                        st.settings.use_system_icons,
+                        st.user_data.custom_folder_icons.clone(),
+                        st.user_data.custom_folder_colors.clone(),
+                    )
+                };
                 let item_row = |header: &'static str, entry: &FileEntry| {
                     let size_lbl = if entry.is_dir {
                         tr("Folder").to_string()
@@ -232,9 +240,17 @@ impl FilesWindow {
                             .child(img(tp).size(sp(48.0)).object_fit(gpui::ObjectFit::Cover))
                             .into_any_element()
                     } else {
-                        img(theme.themed_icon_path(entry.adwaita_icon_path()))
-                            .size(sp(48.0))
-                            .into_any_element()
+                        let (src, contain) = self.resolve_entry_icon(
+                            entry,
+                            use_system_icons,
+                            &custom_icons,
+                            &custom_colors,
+                        );
+                        let mut el = img(src).size(sp(48.0));
+                        if contain {
+                            el = el.object_fit(gpui::ObjectFit::Contain);
+                        }
+                        el.into_any_element()
                     };
                     div().flex().items_center().gap_3().child(icon_el).child(
                         div()

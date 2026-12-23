@@ -64,6 +64,7 @@ impl FilesWindow {
         let entries = tab.visible_entries.clone();
         let selected = tab.selected_paths.clone();
         let show_thumbs = settings.show_image_thumbnails;
+        let use_system_icons = settings.use_system_icons;
         let (custom_icons, custom_colors) = {
             let ud = &cx.global::<AppState>().user_data;
             (
@@ -82,6 +83,7 @@ impl FilesWindow {
                 icon_px,
                 cell_w,
                 show_thumbs,
+                use_system_icons,
                 &custom_icons,
                 &custom_colors,
                 cx,
@@ -130,6 +132,7 @@ impl FilesWindow {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn render_grid_cell(
         &self,
         idx: usize,
@@ -138,6 +141,7 @@ impl FilesWindow {
         icon_px: f32,
         cell_w: f32,
         show_thumbs: bool,
+        use_system_icons: bool,
         custom_icons: &HashMap<PathBuf, CustomFolderIcon>,
         custom_colors: &HashMap<PathBuf, String>,
         cx: &mut Context<Self>,
@@ -147,8 +151,10 @@ impl FilesWindow {
         let is_starred = entry.is_starred;
         let is_dir = entry.is_dir;
         let entry_path = entry.path.clone();
-        let icon_asset = theme.themed_icon_path(entry.adwaita_icon_path());
-        let drag_icon = icon_asset.clone();
+        let (resolved_icon, resolved_contain) =
+            self.resolve_entry_icon(&entry, use_system_icons, custom_icons, custom_colors);
+        let drag_icon = resolved_icon.clone();
+        let drag_contain = resolved_contain;
         let name = entry.name.clone();
         let max_label_chars = (((cell_w - 12.0) / 5.8).floor() as usize).max(10) * 3;
         let display_name = truncate_middle_label(&name, max_label_chars);
@@ -177,8 +183,6 @@ impl FilesWindow {
         let drop_accent = theme.accent;
         let drop_dir_target = entry_path.clone();
 
-        let custom_or_app_icon =
-            self.resolve_custom_folder_icon(&entry, custom_icons, custom_colors);
         let video_thumb = if show_thumbs {
             video_thumb_key(&entry)
                 .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
@@ -186,13 +190,7 @@ impl FilesWindow {
             None
         };
 
-        let icon_el = if let Some((icon_src, contain)) = custom_or_app_icon {
-            let mut el = img(icon_src).size(sp(icon_px));
-            if contain {
-                el = el.object_fit(gpui::ObjectFit::Contain);
-            }
-            el.into_any_element()
-        } else if show_thumbs && entry.is_image_previewable {
+        let icon_el = if show_thumbs && entry.is_image_previewable {
             div()
                 .size(sp(icon_px))
                 .rounded_md()
@@ -246,7 +244,11 @@ impl FilesWindow {
                 )
                 .into_any_element()
         } else {
-            img(icon_asset.clone()).size(sp(icon_px)).into_any_element()
+            let mut el = img(resolved_icon).size(sp(icon_px));
+            if resolved_contain {
+                el = el.object_fit(gpui::ObjectFit::Contain);
+            }
+            el.into_any_element()
         };
 
         div()
@@ -287,9 +289,10 @@ impl FilesWindow {
                     DraggedFiles { paths: drag_paths },
                     move |_, cursor_offset, _, cx| {
                         let label = drag_label.clone();
-                        let icon_path = drag_icon.clone();
+                        let icon_source = drag_icon.clone();
                         cx.new(move |_| DragFilesPreview {
-                            icon_path,
+                            icon_source,
+                            contain: drag_contain,
                             label,
                             count: drag_count,
                             cursor_offset,
@@ -345,11 +348,7 @@ impl FilesWindow {
                     .min_w_0()
                     .text_xs()
                     .line_height(rems(15.0 / 16.0))
-                    .font_weight(if is_selected {
-                        gpui::FontWeight::SEMIBOLD
-                    } else {
-                        gpui::FontWeight::NORMAL
-                    })
+                    .font_weight(gpui::FontWeight::NORMAL)
                     .text_center()
                     .text_color(theme.text)
                     .line_clamp(3)

@@ -191,11 +191,38 @@ impl Render for QuickLookWindow {
                 )
                 .into_any_element(),
             PreviewContent::Summary => {
+                let use_system_icons = cx.global::<AppState>().settings.use_system_icons;
+                let sys_icon = if use_system_icons {
+                    self.entry.as_ref().and_then(|e| {
+                        crate::system_icons::resolve_linux_raster_icon(e).or_else(|| {
+                            crate::system_icons::system_icon_task(e).and_then(|(k, src)| {
+                                crate::system_icons::generate_system_icon(&k, &src)
+                            })
+                        })
+                    })
+                } else {
+                    None
+                };
                 let icon_path = self
                     .entry
                     .as_ref()
-                    .map(|e| theme.themed_icon_path(e.adwaita_icon_path()))
+                    .map(|e| {
+                        let raw = if use_system_icons {
+                            e.plain_adwaita_icon_path()
+                        } else {
+                            e.adwaita_icon_path()
+                        };
+                        theme.themed_icon_path(raw)
+                    })
                     .unwrap_or_else(|| "adwaita/mimetypes/application-x-generic.svg".into());
+                let icon_el = if let Some(path) = sys_icon {
+                    img(path)
+                        .size(sp(96.0))
+                        .object_fit(gpui::ObjectFit::Contain)
+                        .into_any_element()
+                } else {
+                    svg().path(icon_path).size(sp(96.0)).into_any_element()
+                };
                 let modified = self
                     .entry
                     .as_ref()
@@ -211,7 +238,7 @@ impl Render for QuickLookWindow {
                     .justify_center()
                     .gap_3()
                     .p_6()
-                    .child(svg().path(icon_path).size(sp(96.0)))
+                    .child(icon_el)
                     .child(
                         div()
                             .text_base()

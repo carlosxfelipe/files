@@ -364,6 +364,23 @@ impl PreferencesWindow {
                     ),
                     theme,
                 ),
+                Self::render_row(
+                    tr("Use System Icons"),
+                    Some(tr(
+                        "Use native icons from the operating system instead of built-in icons",
+                    )),
+                    Self::render_switch(
+                        "pref-system-icons",
+                        s.use_system_icons,
+                        theme,
+                        |cx| {
+                            let cur = cx.global::<AppState>().settings.use_system_icons;
+                            cx.global_mut::<AppState>().settings.use_system_icons = !cur;
+                        },
+                        cx,
+                    ),
+                    theme,
+                ),
             ],
             theme,
         ))

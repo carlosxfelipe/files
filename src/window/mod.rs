@@ -50,6 +50,9 @@ use crate::fs_ops::{
 };
 use crate::i18n::tr;
 use crate::search::search_entries_streaming;
+use crate::system_icons::{
+    SystemIconSource, generate_system_icon, resolve_linux_raster_icon, system_icon_task,
+};
 use crate::text_input::TextInput;
 use crate::theme::AdwaitaTheme;
 use crate::thumbnails::{
@@ -192,7 +195,8 @@ pub(super) fn external_drag_payload_for_files(
 }
 
 pub struct DragFilesPreview {
-    pub icon_path: SharedString,
+    pub icon_source: gpui::ImageSource,
+    pub contain: bool,
     pub label: SharedString,
     pub count: usize,
     pub cursor_offset: Point<Pixels>,
@@ -204,6 +208,10 @@ pub struct DragFilesPreview {
 
 impl Render for DragFilesPreview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut preview_img = img(self.icon_source.clone()).size(sp(22.0));
+        if self.contain {
+            preview_img = preview_img.object_fit(gpui::ObjectFit::Contain);
+        }
         div()
             .pl(self.cursor_offset.x + px(12.0))
             .pt(self.cursor_offset.y + px(10.0))
@@ -219,7 +227,7 @@ impl Render for DragFilesPreview {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(img(self.icon_path.clone()).size(sp(22.0)))
+                    .child(preview_img)
                     .child(
                         div()
                             .text_xs()
@@ -822,14 +830,56 @@ impl FilesWindow {
         .detach();
     }
 
+    pub(super) fn resolve_entry_icon(
+        &self,
+        entry: &FileEntry,
+        use_system_icons: bool,
+        custom_icons: &HashMap<PathBuf, CustomFolderIcon>,
+        custom_colors: &HashMap<PathBuf, String>,
+    ) -> (gpui::ImageSource, bool) {
+        if let Some(custom_res) =
+            self.resolve_custom_folder_icon(entry, use_system_icons, custom_icons, custom_colors)
+        {
+            return custom_res;
+        }
+        if use_system_icons {
+            if let Some(raster_path) = resolve_linux_raster_icon(entry) {
+                return (raster_path.into(), true);
+            }
+            if let Some((key, _)) = system_icon_task(entry)
+                && let Some(cached) = self
+                    .video_thumbs
+                    .get(&key)
+                    .and_then(|opt| opt.clone())
+                    .or_else(|| existing_cached_thumbnail(&key))
+            {
+                return (cached.into(), true);
+            }
+            return (
+                self.theme
+                    .themed_icon_path(entry.plain_adwaita_icon_path())
+                    .into(),
+                false,
+            );
+        }
+        (
+            self.theme
+                .themed_icon_path(entry.adwaita_icon_path())
+                .into(),
+            false,
+        )
+    }
+
     pub(super) fn resolve_custom_folder_icon(
         &self,
         entry: &FileEntry,
+        use_system_icons: bool,
         custom_icons: &HashMap<PathBuf, CustomFolderIcon>,
         custom_colors: &HashMap<PathBuf, String>,
     ) -> Option<(gpui::ImageSource, bool)> {
-        if let Some(app_icon_path) =
-            app_icon_key(entry).and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
+        if !use_system_icons
+            && let Some(app_icon_path) = app_icon_key(entry)
+                .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
         {
             return Some((app_icon_path.into(), true));
         }
@@ -863,15 +913,21 @@ impl FilesWindow {
             }
         }
         if custom_hex.is_some() {
+            let base = if use_system_icons {
+                entry.plain_adwaita_icon_path()
+            } else {
+                entry.adwaita_icon_path()
+            };
             return Some((
                 self.theme
-                    .themed_icon_path_with_color(entry.adwaita_icon_path(), custom_hex)
+                    .themed_icon_path_with_color(base, custom_hex)
                     .into(),
                 false,
             ));
         }
-        if let Some(finder_icon) = finder_folder_icon_key(entry)
-            .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
+        if !use_system_icons
+            && let Some(finder_icon) = finder_folder_icon_key(entry)
+                .and_then(|k| self.video_thumbs.get(&k).and_then(|opt| opt.clone()))
         {
             return Some((finder_icon.into(), true));
         }
@@ -879,44 +935,54 @@ impl FilesWindow {
     }
 
     pub fn enqueue_video_thumbnails(&mut self, cx: &mut Context<Self>) {
-        #[derive(Clone, Copy)]
+        #[derive(Clone)]
         enum ThumbKind {
             Video,
             MacOsIcon,
             CustomImage,
+            SystemIcon(SystemIconSource),
         }
 
-        let (show_thumbs, custom_icons, custom_colors) = {
+        let (show_thumbs, use_system_icons, custom_icons, custom_colors) = {
             let st = cx.global::<AppState>();
             (
                 st.settings.show_image_thumbnails,
+                st.settings.use_system_icons,
                 st.user_data.custom_folder_icons.clone(),
                 st.user_data.custom_folder_colors.clone(),
             )
         };
-        let keys: Vec<(VideoThumbKey, ThumbKind)> = self
-            .active()
-            .visible_entries
-            .iter()
-            .filter_map(|e| {
-                if let Some(k) = app_icon_key(e) {
-                    Some((k, ThumbKind::MacOsIcon))
-                } else if e.is_dir {
-                    match custom_icons.get(&e.path) {
-                        Some(CustomFolderIcon::Image(img_path)) if needs_raster_cache(img_path) => {
-                            custom_image_thumb_key(img_path).map(|k| (k, ThumbKind::CustomImage))
-                        }
-                        Some(_) => None,
-                        None if custom_colors.contains_key(&e.path) => None,
-                        None => finder_folder_icon_key(e).map(|k| (k, ThumbKind::MacOsIcon)),
-                    }
-                } else if show_thumbs {
-                    video_thumb_key(e).map(|k| (k, ThumbKind::Video))
-                } else {
-                    None
+        let mut keys: Vec<(VideoThumbKey, ThumbKind)> = Vec::new();
+        for e in &self.active().visible_entries {
+            let has_manual_custom = e.is_dir
+                && (custom_icons.contains_key(&e.path) || custom_colors.contains_key(&e.path));
+            if let Some(CustomFolderIcon::Image(img_path)) =
+                e.is_dir.then(|| custom_icons.get(&e.path)).flatten()
+                && needs_raster_cache(img_path)
+                && let Some(k) = custom_image_thumb_key(img_path)
+            {
+                keys.push((k, ThumbKind::CustomImage));
+            } else if use_system_icons && !has_manual_custom {
+                if let Some((k, src)) = system_icon_task(e) {
+                    keys.push((k, ThumbKind::SystemIcon(src)));
                 }
-            })
-            .collect();
+            } else if !use_system_icons {
+                if let Some(k) = app_icon_key(e) {
+                    keys.push((k, ThumbKind::MacOsIcon));
+                } else if e.is_dir && !has_manual_custom {
+                    if let Some(k) = finder_folder_icon_key(e) {
+                        keys.push((k, ThumbKind::MacOsIcon));
+                    }
+                }
+            }
+
+            if !e.is_dir
+                && show_thumbs
+                && let Some(k) = video_thumb_key(e)
+            {
+                keys.push((k, ThumbKind::Video));
+            }
+        }
         let mut to_generate = Vec::new();
         for (key, kind) in keys {
             if self.video_thumbs.contains_key(&key) || self.video_thumbs_pending.contains(&key) {
@@ -941,6 +1007,7 @@ impl FilesWindow {
                         ThumbKind::MacOsIcon => generate_app_icon_thumbnail(&key),
                         ThumbKind::CustomImage => generate_custom_image_thumbnail(&key),
                         ThumbKind::Video => generate_video_thumbnail(&key),
+                        ThumbKind::SystemIcon(src) => generate_system_icon(&key, &src),
                     };
                     if tx.send((key, thumb)).await.is_err() {
                         break;
