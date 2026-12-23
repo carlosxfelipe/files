@@ -178,19 +178,19 @@ impl QuickAccessItem {
         Self::Trash,
     ];
 
-    pub fn label_key(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Recent => "Recent",
-            Self::Starred => "Starred",
-            Self::Home => "Home",
-            Self::Applications => "Applications",
-            Self::Desktop => "Desktop",
-            Self::Documents => "Documents",
-            Self::Downloads => "Downloads",
-            Self::Pictures => "Pictures",
-            Self::Music => "Music",
-            Self::Videos => "Videos",
-            Self::Trash => "Trash",
+            Self::Recent => crate::i18n::tr("Recent"),
+            Self::Starred => crate::i18n::tr("Starred"),
+            Self::Home => crate::i18n::tr("Home"),
+            Self::Applications => crate::i18n::tr("Applications"),
+            Self::Desktop => crate::i18n::tr("Desktop"),
+            Self::Documents => crate::i18n::tr("Documents"),
+            Self::Downloads => crate::i18n::tr("Downloads"),
+            Self::Pictures => crate::i18n::tr("Pictures"),
+            Self::Music => crate::i18n::tr("Music"),
+            Self::Videos => crate::i18n::tr("Videos"),
+            Self::Trash => crate::i18n::tr("Trash"),
         }
     }
 }

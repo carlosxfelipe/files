@@ -75,7 +75,7 @@ impl FilesWindow {
                     .map(|p| ("icons/folder-videos.svg", PlaceKind::Directory(p.clone()))),
             };
             if let Some((icon, place)) = target {
-                places.push((icon, tr(item.label_key()).to_string(), place));
+                places.push((icon, item.label().to_string(), place));
             }
         }
         let has_places = !places.is_empty();
@@ -250,7 +250,8 @@ impl FilesWindow {
         let sidebar_width = self.effective_sidebar_width(window);
         let resizing = self.sidebar_resizing.is_some();
         let corners = super::client_corner_radii(window);
-        let sidebar_bg = crate::theme::effective_sidebar_bg(theme.sidebar_bg, window.is_fullscreen());
+        let sidebar_bg =
+            crate::theme::effective_sidebar_bg(theme.sidebar_bg, window.is_fullscreen());
 
         div()
             .w(sp(sidebar_width))

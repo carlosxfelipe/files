@@ -543,7 +543,7 @@ impl PreferencesWindow {
                     QuickAccessItem::Trash => "pref-qa-trash",
                 };
                 Self::render_row(
-                    tr(item.label_key()),
+                    item.label(),
                     None,
                     Self::render_switch(
                         id,
@@ -1133,27 +1133,18 @@ impl Render for PreferencesWindow {
                         .min_w_0()
                         .overflow_y_scroll()
                         .p_5()
-                        .child(
-                            div()
-                                .w_full()
-                                .min_w_0()
-                                .child(match self.active_tab {
-                                    PrefsTab::Appearance => {
-                                        self.render_appearance(&theme, cx).into_any_element()
-                                    }
-                                    PrefsTab::General => {
-                                        self.render_general(&theme, cx).into_any_element()
-                                    }
-                                    PrefsTab::QuickAccess => {
-                                        self.render_quick_access(&theme, cx).into_any_element()
-                                    }
-                                    PrefsTab::Shortcuts => {
-                                        self.render_shortcuts(&theme).into_any_element()
-                                    }
-                                    PrefsTab::Help => self.render_help(&theme).into_any_element(),
-                                    PrefsTab::About => self.render_about(&theme).into_any_element(),
-                                }),
-                        ),
+                        .child(div().w_full().min_w_0().child(match self.active_tab {
+                            PrefsTab::Appearance => {
+                                self.render_appearance(&theme, cx).into_any_element()
+                            }
+                            PrefsTab::General => self.render_general(&theme, cx).into_any_element(),
+                            PrefsTab::QuickAccess => {
+                                self.render_quick_access(&theme, cx).into_any_element()
+                            }
+                            PrefsTab::Shortcuts => self.render_shortcuts(&theme).into_any_element(),
+                            PrefsTab::Help => self.render_help(&theme).into_any_element(),
+                            PrefsTab::About => self.render_about(&theme).into_any_element(),
+                        })),
                 ),
         )
         .when_some(client_tiling, |d, tiling| {

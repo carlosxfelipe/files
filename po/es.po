@@ -6567,6 +6567,206 @@ msgctxt "shortcuts dialog"
 msgid "Quit"
 msgstr "Salir"
 
+
+# Files-GPUI additions
+msgid "About"
+msgstr "Acerca de"
+
+msgid "Always Use Location Entry"
+msgstr "Usar siempre la barra de dirección editable"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Applications"
+msgstr "Aplicaciones"
+
+msgid "Bookmark This Location"
+msgstr "Añadir esta ubicación a marcadores"
+
+msgid "Bookmark added"
+msgstr "Marcador añadido"
+
+msgid "Bookmarks"
+msgstr "Marcadores"
+
+msgid "Calculating…"
+msgstr "Calculando…"
+
+msgid "Choose Image…"
+msgstr "Elegir imagen…"
+
+msgid "Computer"
+msgstr "Equipo"
+
+msgid "Confirm Permanent Deletion"
+msgstr "Confirmar eliminación permanente"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Default Sort Order"
+msgstr "Orden predeterminado"
+
+msgid "Default View"
+msgstr "Vista predeterminada"
+
+msgid "Deleted permanently"
+msgstr "Eliminado permanentemente"
+
+msgid "Device ejected"
+msgstr "Dispositivo expulsado"
+
+msgid "Double Click"
+msgstr "Doble clic"
+
+msgid "Downloads"
+msgstr "Descargas"
+
+msgid "Duplicate"
+msgstr "Duplicar"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Editing"
+msgstr "Edición"
+
+msgid "Enter location path…"
+msgstr "Introduzca la ruta de la ubicación…"
+
+msgid "File System"
+msgstr "Sistema de archivos"
+
+msgid "Folder Color"
+msgstr "Color de la carpeta"
+
+msgid "Folder Icon"
+msgstr "Icono de la carpeta"
+
+msgid "Folder name"
+msgstr "Nombre de la carpeta"
+
+msgid "Full Screen"
+msgstr "Pantalla completa"
+
+msgid "Go"
+msgstr "Ir"
+
+msgid "Grid"
+msgstr "Cuadrícula"
+
+msgid "Hardware-accelerated GPU UI framework used to render the entire interface."
+msgstr "Framework de interfaz acelerado por GPU usado para renderizar toda la interfaz."
+
+msgid "Keep Both"
+msgstr "Conservar ambos"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Lowercase"
+msgstr "minúsculas"
+
+msgid "List"
+msgstr "Lista"
+
+msgid "Location not found"
+msgstr "Ubicación no encontrada"
+
+msgid "Locations"
+msgstr "Ubicaciones"
+
+msgid "Moved to Trash"
+msgstr "Movido a la Papelera"
+
+msgid "Moved"
+msgstr "Movido"
+
+msgid "Open in Terminal"
+msgstr "Abrir en Terminal"
+
+msgid "Pictures"
+msgstr "Imágenes"
+
+msgid "Quick Access"
+msgstr "Acceso rápido"
+
+msgid "Replace existing item?"
+msgstr "¿Reemplazar elemento existente?"
+
+msgid "Replacing with"
+msgstr "Reemplazando con"
+
+msgid "Restore"
+msgstr "Restaurar"
+
+msgid "Restore from Trash"
+msgstr "Restaurar de la Papelera"
+
+msgid "Restored"
+msgstr "Restaurado"
+
+msgid "Reversed Order"
+msgstr "Orden inverso"
+
+msgid "Search and Behavior"
+msgstr "Búsqueda y comportamiento"
+
+msgid "Search files…"
+msgstr "Buscar archivos…"
+
+msgid "Single Click"
+msgstr "Un solo clic"
+
+msgid "Source Code"
+msgstr "Código fuente"
+
+msgid "Style"
+msgstr "Estilo"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Tabs"
+msgstr "Pestañas"
+
+msgid "Technologies"
+msgstr "Tecnologías"
+
+msgid "Text Document"
+msgstr "Documento de texto"
+
+msgid "Title Case"
+msgstr "Mayúsculas iniciales"
+
+msgid "Toggle Sidebar"
+msgstr "Alternar barra lateral"
+
+msgid "Trash emptied"
+msgstr "Papelera vaciada"
+
+msgid "Unable to Open Location"
+msgstr "No se pudo abrir la ubicación"
+
+msgid "Unable to eject"
+msgstr "No se pudo expulsar"
+
+msgid "Uppercase"
+msgstr "MAYÚSCULAS"
+
+msgid "items"
+msgstr "elementos"
+
+msgid "selected"
+msgstr "seleccionados"
+
+msgid "Apply to All"
+msgstr "Aplicar a todo"
+
 #~ msgid "A folder cannot be called “.”"
 #~ msgstr "Una carpeta no se puede llamar «.»"
 

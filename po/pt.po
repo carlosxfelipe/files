@@ -5902,6 +5902,206 @@ msgctxt "shortcuts dialog"
 msgid "Quit"
 msgstr "Sai"
 
+
+# Files-GPUI additions
+msgid "About"
+msgstr "Sobre"
+
+msgid "Always Use Location Entry"
+msgstr "Sempre usar barra de endereço editável"
+
+msgid "Appearance"
+msgstr "Aparência"
+
+msgid "Applications"
+msgstr "Aplicativos"
+
+msgid "Bookmark This Location"
+msgstr "Adicionar este local aos marcadores"
+
+msgid "Bookmark added"
+msgstr "Marcador adicionado"
+
+msgid "Bookmarks"
+msgstr "Marcadores"
+
+msgid "Calculating…"
+msgstr "Calculando…"
+
+msgid "Choose Image…"
+msgstr "Escolher imagem…"
+
+msgid "Computer"
+msgstr "Computador"
+
+msgid "Confirm Permanent Deletion"
+msgstr "Confirmar exclusão permanente"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Dark"
+msgstr "Escuro"
+
+msgid "Default Sort Order"
+msgstr "Ordenação padrão"
+
+msgid "Default View"
+msgstr "Visualização padrão"
+
+msgid "Deleted permanently"
+msgstr "Excluído permanentemente"
+
+msgid "Device ejected"
+msgstr "Dispositivo ejetado"
+
+msgid "Double Click"
+msgstr "Clique duplo"
+
+msgid "Downloads"
+msgstr "Transferências"
+
+msgid "Duplicate"
+msgstr "Duplicar"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Editing"
+msgstr "Edição"
+
+msgid "Enter location path…"
+msgstr "Digite o caminho do local…"
+
+msgid "File System"
+msgstr "Sistema de arquivos"
+
+msgid "Folder Color"
+msgstr "Cor da pasta"
+
+msgid "Folder Icon"
+msgstr "Ícone da pasta"
+
+msgid "Folder name"
+msgstr "Nome da pasta"
+
+msgid "Full Screen"
+msgstr "Tela cheia"
+
+msgid "Go"
+msgstr "Ir"
+
+msgid "Grid"
+msgstr "Grade"
+
+msgid "Hardware-accelerated GPU UI framework used to render the entire interface."
+msgstr "Framework de interface acelerado por GPU usado para renderizar toda a interface."
+
+msgid "Keep Both"
+msgstr "Manter ambos"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Lowercase"
+msgstr "minúsculas"
+
+msgid "List"
+msgstr "Lista"
+
+msgid "Location not found"
+msgstr "Local não encontrado"
+
+msgid "Locations"
+msgstr "Locais"
+
+msgid "Moved to Trash"
+msgstr "Movido para a lixeira"
+
+msgid "Moved"
+msgstr "Movido"
+
+msgid "Open in Terminal"
+msgstr "Abrir no Terminal"
+
+msgid "Pictures"
+msgstr "Imagens"
+
+msgid "Quick Access"
+msgstr "Acesso rápido"
+
+msgid "Replace existing item?"
+msgstr "Substituir item existente?"
+
+msgid "Replacing with"
+msgstr "Substituindo por"
+
+msgid "Restore"
+msgstr "Restaurar"
+
+msgid "Restore from Trash"
+msgstr "Restaurar da lixeira"
+
+msgid "Restored"
+msgstr "Restaurado"
+
+msgid "Reversed Order"
+msgstr "Ordem inversa"
+
+msgid "Search and Behavior"
+msgstr "Pesquisa e comportamento"
+
+msgid "Search files…"
+msgstr "Pesquisar arquivos…"
+
+msgid "Single Click"
+msgstr "Clique único"
+
+msgid "Source Code"
+msgstr "Código-fonte"
+
+msgid "Style"
+msgstr "Estilo"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Tabs"
+msgstr "Abas"
+
+msgid "Technologies"
+msgstr "Tecnologias"
+
+msgid "Text Document"
+msgstr "Documento de texto"
+
+msgid "Title Case"
+msgstr "Iniciais"
+
+msgid "Toggle Sidebar"
+msgstr "Alternar barra lateral"
+
+msgid "Trash emptied"
+msgstr "Lixeira esvaziada"
+
+msgid "Unable to Open Location"
+msgstr "Não foi possível abrir o local"
+
+msgid "Unable to eject"
+msgstr "Não foi possível ejetar"
+
+msgid "Uppercase"
+msgstr "MAIÚSCULAS"
+
+msgid "items"
+msgstr "itens"
+
+msgid "selected"
+msgstr "selecionados"
+
+msgid "Apply to All"
+msgstr "Aplicar a Tudo"
+
 #~ msgid "A folder cannot be called “.”"
 #~ msgstr "Uma pasta não se pode chamar \".\""
 
