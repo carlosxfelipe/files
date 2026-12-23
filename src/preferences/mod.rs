@@ -724,64 +724,71 @@ impl PreferencesWindow {
             }))
     }
 
-    fn render_tech_rows(&self, theme: &PrefsTheme) -> Vec<AnyElement> {
-        let link_row =
-            |id: &'static str, title: &'static str, desc: &'static str, url: &'static str| {
+    fn render_link_row(
+        id: &'static str,
+        title: &'static str,
+        desc: &'static str,
+        url: &'static str,
+        theme: &PrefsTheme,
+    ) -> AnyElement {
+        div()
+            .id(id)
+            .w_full()
+            .px_4()
+            .py_3()
+            .cursor_pointer()
+            .hover(|s| s.bg(theme.hover_bg))
+            .on_click(move |_, _, _| {
+                let _ = open::that_detached(url);
+            })
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .child(
                 div()
-                    .id(id)
-                    .w_full()
-                    .px_4()
-                    .py_3()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.hover_bg))
-                    .on_click(move |_, _, _| {
-                        let _ = open::that_detached(url);
-                    })
+                    .flex_1()
+                    .min_w_0()
                     .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_4()
+                    .flex_col()
+                    .gap_0p5()
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme.text)
-                                    .child(title),
-                            )
-                            .child(div().text_xs().text_color(theme.text_muted).child(desc))
-                            .child(div().text_xs().text_color(theme.accent).child(url)),
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.text)
+                            .child(title),
                     )
-                    .child(
-                        svg()
-                            .path("icons/open-link.svg")
-                            .size(sp(15.0))
-                            .flex_shrink_0()
-                            .text_color(theme.text_muted),
-                    )
-                    .into_any_element()
-            };
+                    .child(div().text_xs().text_color(theme.text_muted).child(desc))
+                    .child(div().text_xs().text_color(theme.accent).child(url)),
+            )
+            .child(
+                svg()
+                    .path("icons/open-link.svg")
+                    .size(sp(15.0))
+                    .flex_shrink_0()
+                    .text_color(theme.text_muted),
+            )
+            .into_any_element()
+    }
 
+    fn render_tech_rows(&self, theme: &PrefsTheme) -> Vec<AnyElement> {
         vec![
-            link_row(
+            Self::render_link_row(
                 "help-rust",
                 "Rust",
                 tr(
                     "Memory-safe systems programming language powering file operations and native platform bindings.",
                 ),
                 RUST_URL,
+                theme,
             ),
-            link_row(
+            Self::render_link_row(
                 "help-gpui",
                 "GPUI",
                 tr("Hardware-accelerated GPU UI framework used to render the entire interface."),
                 GPUI_URL,
+                theme,
             ),
         ]
     }
@@ -791,40 +798,35 @@ impl PreferencesWindow {
     }
 
     fn render_about(&self, theme: &PrefsTheme) -> impl IntoElement {
-        let repo_pill = |id: &'static str, label: &'static str, url: &'static str| {
+        let info_row = |label: &'static str, value: String| {
             div()
-                .id(id)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .bg(theme.text.opacity(0.08))
-                .hover(|s| s.bg(theme.text.opacity(0.14)))
-                .cursor_pointer()
-                .text_xs()
-                .text_color(theme.accent)
+                .w_full()
+                .px_4()
+                .py_2p5()
                 .flex()
                 .items_center()
-                .gap_1p5()
-                .child(label)
+                .justify_between()
+                .gap_4()
                 .child(
-                    svg()
-                        .path("icons/open-link.svg")
-                        .size(sp(12.0))
-                        .text_color(theme.accent),
+                    div()
+                        .text_sm()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme.text)
+                        .child(label),
                 )
-                .on_click(move |_, _, _| {
-                    let _ = open::that_detached(url);
-                })
+                .child(div().text_xs().text_color(theme.text_muted).child(value))
+                .into_any_element()
         };
 
-        let about_card = div()
+        let about_hero = div()
             .w_full()
-            .p_6()
+            .px_6()
+            .py_5()
             .flex()
             .flex_col()
             .items_center()
-            .gap_2p5()
-            .child(img("icons/app.svg").size(sp(64.0)))
+            .gap_2()
+            .child(img("icons/app.svg").size(sp(60.0)))
             .child(
                 div()
                     .text_xl()
@@ -834,54 +836,41 @@ impl PreferencesWindow {
             )
             .child(
                 div()
-                    .px_2p5()
-                    .py_0p5()
-                    .rounded_full()
-                    .bg(theme.accent.opacity(0.18))
-                    .text_color(theme.accent)
-                    .text_xs()
-                    .child(format!("v{} · Rust + GPUI", env!("CARGO_PKG_VERSION"))),
-            )
-            .child(
-                div()
                     .text_xs()
                     .text_color(theme.text_muted)
                     .text_center()
                     .child(tr("Access and organize files")),
             )
-            .child(
-                div()
-                    .mt_1()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(repo_pill(
-                        "prefs-about-repo",
-                        "github.com/carlosxfelipe/files",
-                        HELP_REPO_URL,
-                    ))
-                    .child(repo_pill(
-                        "prefs-about-upstream",
-                        "gitlab.gnome.org/GNOME/nautilus",
-                        "https://gitlab.gnome.org/GNOME/nautilus",
-                    )),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(theme.text_muted)
-                    .text_center()
-                    .child("Inspired by GNOME Files (Nautilus 51) · GPL-3.0-or-later"),
-            )
             .into_any_element();
 
+        let repo_row = Self::render_link_row(
+            "prefs-about-repo",
+            "carlosxfelipe/files",
+            "Rust + GPUI file manager repository, releases, and issue tracker.",
+            HELP_REPO_URL,
+            theme,
+        );
+        let upstream_row = Self::render_link_row(
+            "prefs-about-upstream",
+            "GNOME/nautilus",
+            "Original GNOME Files (Nautilus 51) inspiration.",
+            "https://gitlab.gnome.org/GNOME/nautilus",
+            theme,
+        );
+        let version_row = info_row("Version", env!("CARGO_PKG_VERSION").to_string());
+        let license_row = info_row("License", "GPL-3.0-or-later".to_string());
+
         div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap_5()
-            .child(Self::render_section(tr("General"), vec![about_card], theme))
+            .child(Self::render_section(
+                tr("General"),
+                vec![about_hero, repo_row, upstream_row, version_row, license_row],
+                theme,
+            ))
             .child(Self::render_section(
                 tr("Technologies"),
                 self.render_tech_rows(theme),
@@ -1144,18 +1133,27 @@ impl Render for PreferencesWindow {
                         .min_w_0()
                         .overflow_y_scroll()
                         .p_5()
-                        .child(match self.active_tab {
-                            PrefsTab::Appearance => {
-                                self.render_appearance(&theme, cx).into_any_element()
-                            }
-                            PrefsTab::General => self.render_general(&theme, cx).into_any_element(),
-                            PrefsTab::QuickAccess => {
-                                self.render_quick_access(&theme, cx).into_any_element()
-                            }
-                            PrefsTab::Shortcuts => self.render_shortcuts(&theme).into_any_element(),
-                            PrefsTab::Help => self.render_help(&theme).into_any_element(),
-                            PrefsTab::About => self.render_about(&theme).into_any_element(),
-                        }),
+                        .child(
+                            div()
+                                .w_full()
+                                .min_w_0()
+                                .child(match self.active_tab {
+                                    PrefsTab::Appearance => {
+                                        self.render_appearance(&theme, cx).into_any_element()
+                                    }
+                                    PrefsTab::General => {
+                                        self.render_general(&theme, cx).into_any_element()
+                                    }
+                                    PrefsTab::QuickAccess => {
+                                        self.render_quick_access(&theme, cx).into_any_element()
+                                    }
+                                    PrefsTab::Shortcuts => {
+                                        self.render_shortcuts(&theme).into_any_element()
+                                    }
+                                    PrefsTab::Help => self.render_help(&theme).into_any_element(),
+                                    PrefsTab::About => self.render_about(&theme).into_any_element(),
+                                }),
+                        ),
                 ),
         )
         .when_some(client_tiling, |d, tiling| {
