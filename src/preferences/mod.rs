@@ -971,13 +971,14 @@ impl Render for PreferencesWindow {
         }
 
         let has_left_btns = !left_win_buttons.is_empty();
+        let sidebar_bg = crate::theme::effective_sidebar_bg(theme.sidebar_bg, is_fullscreen);
 
         root.child(
             div()
                 .w(sp(216.0))
                 .flex_shrink_0()
                 .h_full()
-                .bg(theme.sidebar_bg)
+                .bg(sidebar_bg)
                 .rounded_tl(corners.top_left)
                 .rounded_bl(corners.bottom_left)
                 .border_r_1()

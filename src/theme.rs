@@ -400,6 +400,15 @@ impl AdwaitaTheme {
     }
 }
 
+/// Returns an opaque sidebar color in macOS fullscreen so `WindowBackgroundAppearance::Blurred`
+/// does not blend a translucent sidebar against the black fullscreen Space backdrop.
+pub(crate) fn effective_sidebar_bg(mut bg: Hsla, is_fullscreen: bool) -> Hsla {
+    if cfg!(target_os = "macos") && is_fullscreen {
+        bg.a = 1.0;
+    }
+    bg
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,5 +459,18 @@ mod tests {
         assert_eq!(parse_text_scale_factor("-1.5"), None);
         assert_eq!(parse_text_scale_factor("NaN"), None);
         assert_eq!(parse_text_scale_factor("abc"), None);
+    }
+
+    #[test]
+    fn effective_sidebar_bg_becomes_opaque_in_macos_fullscreen() {
+        let light = AdwaitaTheme::light();
+        let fullscreen_bg = effective_sidebar_bg(light.sidebar_bg, true);
+        let windowed_bg = effective_sidebar_bg(light.sidebar_bg, false);
+        assert_eq!(windowed_bg.a, light.sidebar_bg.a);
+        if cfg!(target_os = "macos") {
+            assert_eq!(fullscreen_bg.a, 1.0);
+        } else {
+            assert_eq!(fullscreen_bg.a, light.sidebar_bg.a);
+        }
     }
 }

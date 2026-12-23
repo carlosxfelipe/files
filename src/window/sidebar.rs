@@ -250,13 +250,14 @@ impl FilesWindow {
         let sidebar_width = self.effective_sidebar_width(window);
         let resizing = self.sidebar_resizing.is_some();
         let corners = super::client_corner_radii(window);
+        let sidebar_bg = crate::theme::effective_sidebar_bg(theme.sidebar_bg, window.is_fullscreen());
 
         div()
             .w(sp(sidebar_width))
             .flex_shrink_0()
             .h_full()
             .relative()
-            .bg(theme.sidebar_bg)
+            .bg(sidebar_bg)
             .rounded_tl(corners.top_left)
             .rounded_bl(corners.bottom_left)
             .border_r_1()
