@@ -20,7 +20,7 @@ Built primarily for **macOS** (Metal + native AppKit integration), with **Linux*
 ## Features
 
 - **GPU-Accelerated Adwaita UI & Native Platform Integration**: Hardware-rendered Adwaita Light/Dark/System themes (`gpui`) with **native macOS integration** (translucent sidebar blur, native `NSMenu` menus with Liquid Glass / vibrancy, live `NSColor` System Accent syncing, and native Quick Look via `QLPreviewPanel`) alongside **Linux (Wayland & X11) support** (GPUI Adwaita menus/dialogs/Quick Look preview, live GNOME accent color syncing via `gsettings`, `inotify` watching, and FreeDesktop XDG Trash).
-- **Official Adwaita Assets & Async Thumbnails**: Bundled scalable GNOME `adwaita-icon-theme` SVGs for folders and file types alongside asynchronous image and video thumbnails in Grid View.
+- **Official Adwaita Assets, System Icons & Async Thumbnails**: Bundled scalable GNOME `adwaita-icon-theme` SVGs for folders and file types (with an optional **Use System Icons** toggle in **Preferences → Appearance** for native Linux FreeDesktop/MIME themes with live `gsettings` syncing or macOS `NSWorkspace` icons) alongside asynchronous image and video thumbnails in Grid View.
 - **Resizable Translucent Sidebar**: Drag-to-resize (with double-click reset), mounted volume capacity bars, custom bookmarks, and context menus.
 - **Fluid Selection, Drag & Drop & Conflict Resolution**: Marquee rubber-band and `Shift`+Arrow range selection, drag-and-drop onto folders/sidebar/Trash, and an interactive GNOME-style **File Conflict** dialog (_Replace_, _Skip_, _Rename_, _Apply to all_).
 - **Multi-Tab Workspace & Async Indexing**: Tabbed browsing, breadcrumb/editable pathbar, async recursive search, virtual **Recent** & **Starred** views (folders with any Finder tag automatically appear and are marked as starred), and non-blocking recursive size calculation in **Properties**.
@@ -32,7 +32,7 @@ Personalize any folder directly from **Properties** (`⌘I`) by clicking its ico
 
 - **Folder Colors**: Choose from 9 Adwaita color swatches (_Blue_, _Teal_, _Green_, _Yellow_, _Orange_, _Red_, _Pink_, _Purple_, _Gray_) or follow your live macOS System Accent Color.
 - **Custom Icons**: Pick from 28 bundled scalable Adwaita folder icons (automatically tinted to the folder's color), choose any local image (`PNG`, `JPG`, `WebP`, `GIF`, `BMP`, `ICO`, `ICNS`, `SVG`, `TIFF`, `HEIC`), or drag and drop an image onto the icon in Properties.
-- **Clean Storage & Finder Compatibility**: Customizations are stored cleanly in `user_data.json` without cluttering Git repositories or project folders, while existing macOS Finder custom icons (`Icon\r`) are also detected and rendered automatically.
+- **Clean Storage & Finder Compatibility**: Customizations are stored cleanly in `user_data.json` without cluttering Git repositories or project folders, while existing macOS Finder custom icons (`Icon\r`) are also detected and rendered automatically. When **Use System Icons** is enabled in **Preferences → Appearance**, automatic folder-name icons (such as `typescript`, `python`, etc.) are disabled in favor of native OS icons.
 
 <p align="center">
   <img src="preview/custom-folders.png" alt="Files — Custom Folder Colors and Icons" width="75%">

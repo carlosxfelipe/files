@@ -365,11 +365,27 @@ mod linux {
                 || sub.ends_with("/ui")
         }
 
-        fn score_for_target(&self, target: u32) -> (u8, u32, u32) {
+        fn context_priority(&self) -> u8 {
+            match self.context.to_ascii_lowercase().as_str() {
+                "places" | "mimetypes" | "devices" | "filesystems" => 0,
+                "legacy" => 2,
+                _ => 1,
+            }
+        }
+
+        fn score_for_target(&self, target: u32) -> (u8, u8, u32, u32) {
             let eff_min = self.min_size.saturating_mul(self.scale);
             let eff_max = self.max_size.saturating_mul(self.scale);
             let eff_size = self.size.saturating_mul(self.scale);
-            let too_small = u8::from(eff_max < 32);
+            let size_tier = if eff_max >= 128 {
+                0
+            } else if eff_max >= 64 {
+                1
+            } else if eff_max >= 32 {
+                2
+            } else {
+                3
+            };
 
             let distance = match self.kind {
                 DirKind::Scalable => {
@@ -392,8 +408,13 @@ mod linux {
                 DirKind::Fixed => eff_size.abs_diff(target),
             };
 
-            let ideal_tie_breaker = eff_size.abs_diff(96);
-            (too_small, distance, ideal_tie_breaker)
+            let ideal_tie_breaker = eff_size.abs_diff(target);
+            (
+                self.context_priority(),
+                size_tier,
+                distance,
+                ideal_tie_breaker,
+            )
         }
     }
 
@@ -486,7 +507,7 @@ mod linux {
             }
         }
 
-        dirs.sort_by_key(|d| d.score_for_target(64));
+        dirs.sort_by_key(|d| d.score_for_target(256));
         ParsedIndexTheme { inherits, dirs }
     }
 
@@ -1037,21 +1058,32 @@ mod tests {
     }
 
     #[test]
-    fn index_theme_skips_symbolic_and_prefers_64_or_scalable_over_16() {
+    fn index_theme_skips_symbolic_and_prefers_high_res_over_64_and_16() {
         let content = "\
 [Icon Theme]
 Name=Sample
 Inherits=Adwaita,hicolor
-Directories=16x16/places,64x64/places,scalable/places,symbolic/places
+Directories=16x16/places,places/64,places/128@2x,legacy/256,scalable/places,symbolic/places
 
 [16x16/places]
 Context=Places
 Size=16
 Type=Fixed
 
-[64x64/places]
+[places/64]
 Context=Places
 Size=64
+Type=Fixed
+
+[places/128@2x]
+Context=Places
+Size=128
+Scale=2
+Type=Fixed
+
+[legacy/256]
+Context=Legacy
+Size=256
 Type=Fixed
 
 [scalable/places]
@@ -1068,9 +1100,20 @@ Type=Scalable
 ";
         let (inherits, dirs) = parse_index_theme_dirs(content);
         assert_eq!(inherits, vec!["Adwaita", "hicolor"]);
-        assert_eq!(dirs.len(), 3);
+        assert_eq!(dirs.len(), 5);
         assert!(!dirs.iter().any(|(d, _)| d.contains("symbolic")));
-        assert_ne!(dirs[0].0, "16x16/places");
-        assert_eq!(dirs.last().unwrap().0, "16x16/places");
+        assert!(matches!(
+            dirs[0].0.as_str(),
+            "places/128@2x" | "scalable/places"
+        ));
+        assert!(
+            dirs.iter().position(|(d, _)| d == "places/128@2x").unwrap()
+                < dirs.iter().position(|(d, _)| d == "places/64").unwrap()
+        );
+        assert!(
+            dirs.iter().position(|(d, _)| d == "places/64").unwrap()
+                < dirs.iter().position(|(d, _)| d == "16x16/places").unwrap()
+        );
+        assert_eq!(dirs.last().unwrap().0, "legacy/256");
     }
 }
