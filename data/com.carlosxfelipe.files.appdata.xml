@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.carlosxfelipe.files</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Files</name>
+  <summary>File manager in Rust &amp; GPUI inspired by GNOME Files (Nautilus)</summary>
+  <description>
+    <p>
+      Files is a hardware-accelerated Adwaita file manager written in Rust using GPUI,
+      inspired by GNOME Files (Nautilus), with support for Wayland and X11 on Linux.
+    </p>
+    <p>
+      Features include multi-tab browsing, breadcrumb and editable pathbar, async recursive
+      search, grid and list views with image and video thumbnails, optional native system
+      icons, custom folder colors and icons, and FreeDesktop XDG Trash integration.
+    </p>
+  </description>
+  <launchable type="desktop-id">files-gpui.desktop</launchable>
+  <url type="homepage">https://github.com/carlosxfelipe/files</url>
+  <developer id="com.carlosxfelipe">
+    <name>Carlos Felipe Araújo</name>
+  </developer>
+  <content_rating type="oars-1.1" />
+  <provides>
+    <binary>files</binary>
+  </provides>
+  <categories>
+    <category>System</category>
+    <category>FileTools</category>
+    <category>FileManager</category>
+  </categories>
+  <releases>
+    <release version="0.3.0" date="2026-12-23" />
+  </releases>
+</component>

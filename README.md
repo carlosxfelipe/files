@@ -114,7 +114,7 @@ Optional flags:
 
 ### Packaging (Linux)
 
-Build a portable `.tar.gz` bundle (with `install.sh`, `uninstall.sh`, `.desktop` entry, and icon) and a `.deb` package in `dist/`:
+Build a portable `.tar.gz` bundle (with `install.sh`, `uninstall.sh`, `.desktop` entry, AppStream metadata, and icon), a `.deb` package, a `.rpm` package, and an `.AppImage` in `dist/`:
 
 ```bash
 ./build_linux.sh
@@ -123,9 +123,11 @@ Build a portable `.tar.gz` bundle (with `install.sh`, `uninstall.sh`, `.desktop`
 Optional flags:
 
 ```bash
-./build_linux.sh --no-deb     # Skip .deb package creation
-./build_linux.sh --no-tar     # Skip .tar.gz archive creation
-./build_linux.sh --install    # Install locally into ~/.local
+./build_linux.sh --no-deb       # Skip .deb package creation
+./build_linux.sh --no-rpm       # Skip .rpm package creation
+./build_linux.sh --no-tar       # Skip .tar.gz archive creation
+./build_linux.sh --no-appimage  # Skip .AppImage package creation
+./build_linux.sh --install      # Install locally into ~/.local
 ```
 
 ### CLI Options

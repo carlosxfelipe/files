@@ -9,14 +9,25 @@ APP_NAME="Files"
 EXEC_NAME="files"
 PKG_NAME="files-gpui"
 APP_ID="org.gnome.Files"
+APPSTREAM_ID="com.carlosxfelipe.files"
 ICON_SVG="data/icons/hicolor/scalable/apps/org.gnome.Nautilus.svg"
 MAINTAINER="Carlos Felipe Araújo <carlosxfelipe@gmail.com>"
 DIST_DIR="${ROOT_DIR}/dist"
 
 BUILD_DEB=true
+BUILD_RPM=true
 BUILD_TAR=true
+BUILD_APPIMAGE=true
 LOCAL_INSTALL=false
 TARGET_TRIPLE=""
+
+CLEANUP_DIRS=()
+cleanup() {
+	for d in ${CLEANUP_DIRS[@]+"${CLEANUP_DIRS[@]}"}; do
+		rm -rf "$d"
+	done
+}
+trap cleanup EXIT
 
 usage() {
 	cat <<EOF
@@ -25,7 +36,9 @@ Usage: ./build_linux.sh [options]
 Options:
   --target <triple>   Build for a specific Rust target triple
   --no-deb            Skip .deb package creation
+  --no-rpm            Skip .rpm package creation
   --no-tar            Skip .tar.gz archive creation
+  --no-appimage       Skip .AppImage package creation
   --install           Install into ~/.local (bin, desktop entry, icon)
   -h, --help          Show this help message
 EOF
@@ -33,35 +46,43 @@ EOF
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--target)
-			if [[ $# -lt 2 ]]; then
-				echo "❌ Error: --target requires a Rust target triple" >&2
-				exit 1
-			fi
-			TARGET_TRIPLE="$2"
-			shift 2
-			;;
-		--no-deb)
-			BUILD_DEB=false
-			shift
-			;;
-		--no-tar)
-			BUILD_TAR=false
-			shift
-			;;
-		--install)
-			LOCAL_INSTALL=true
-			shift
-			;;
-		-h|--help)
-			usage
-			exit 0
-			;;
-		*)
-			echo "❌ Error: unknown option '$1'" >&2
-			usage >&2
+	--target)
+		if [[ $# -lt 2 ]]; then
+			echo "❌ Error: --target requires a Rust target triple" >&2
 			exit 1
-			;;
+		fi
+		TARGET_TRIPLE="$2"
+		shift 2
+		;;
+	--no-deb)
+		BUILD_DEB=false
+		shift
+		;;
+	--no-rpm)
+		BUILD_RPM=false
+		shift
+		;;
+	--no-tar)
+		BUILD_TAR=false
+		shift
+		;;
+	--no-appimage)
+		BUILD_APPIMAGE=false
+		shift
+		;;
+	--install)
+		LOCAL_INSTALL=true
+		shift
+		;;
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		echo "❌ Error: unknown option '$1'" >&2
+		usage >&2
+		exit 1
+		;;
 	esac
 done
 
@@ -83,23 +104,85 @@ read_version() {
 map_arch() {
 	local raw="$1"
 	case "$raw" in
-		x86_64|amd64)
-			ARCH="x86_64"
-			DEB_ARCH="amd64"
-			;;
-		aarch64|arm64)
-			ARCH="aarch64"
-			DEB_ARCH="arm64"
-			;;
-		armv7l|armhf)
-			ARCH="armv7"
-			DEB_ARCH="armhf"
-			;;
-		*)
-			ARCH="$raw"
-			DEB_ARCH="$raw"
-			;;
+	x86_64 | amd64)
+		ARCH="x86_64"
+		DEB_ARCH="amd64"
+		RPM_ARCH="x86_64"
+		APPIMAGE_ARCH="x86_64"
+		;;
+	aarch64 | arm64)
+		ARCH="aarch64"
+		DEB_ARCH="arm64"
+		RPM_ARCH="aarch64"
+		APPIMAGE_ARCH="aarch64"
+		;;
+	armv7l | armhf)
+		ARCH="armv7"
+		DEB_ARCH="armhf"
+		RPM_ARCH="armv7hl"
+		APPIMAGE_ARCH="armhf"
+		;;
+	i686 | i386)
+		ARCH="i686"
+		DEB_ARCH="i386"
+		RPM_ARCH="i686"
+		APPIMAGE_ARCH="i686"
+		;;
+	*)
+		ARCH="$raw"
+		DEB_ARCH="$raw"
+		RPM_ARCH="$raw"
+		APPIMAGE_ARCH="$raw"
+		;;
 	esac
+}
+
+ensure_appimagetool() {
+	local arch="$1"
+	if command -v appimagetool >/dev/null 2>&1; then
+		command -v appimagetool
+		return 0
+	fi
+
+	local cache_base="${XDG_CACHE_HOME:-${HOME}/.cache}"
+	local tools_dir="${cache_base}/${PKG_NAME}/tools"
+	local tool_name="appimagetool-${arch}.AppImage"
+	local tool_path="${tools_dir}/${tool_name}"
+
+	if [[ -s "$tool_path" ]]; then
+		chmod 0755 "$tool_path"
+		echo "$tool_path"
+		return 0
+	fi
+
+	local url="https://github.com/AppImage/appimagetool/releases/download/continuous/${tool_name}"
+	local tmp_path="${tool_path}.tmp.$$"
+	mkdir -p "$tools_dir"
+
+	echo "⬇️  Downloading appimagetool for ${arch}..." >&2
+	if command -v curl >/dev/null 2>&1; then
+		if ! curl -fsSL "$url" -o "$tmp_path"; then
+			rm -f "$tmp_path"
+			return 1
+		fi
+	elif command -v wget >/dev/null 2>&1; then
+		if ! wget -qO "$tmp_path" "$url"; then
+			rm -f "$tmp_path"
+			return 1
+		fi
+	else
+		echo "⚠️  Warning: neither curl nor wget found to download appimagetool" >&2
+		return 1
+	fi
+
+	if [[ ! -s "$tmp_path" ]]; then
+		rm -f "$tmp_path"
+		return 1
+	fi
+
+	chmod 0755 "$tmp_path"
+	mv -f "$tmp_path" "$tool_path"
+	echo "$tool_path"
 }
 
 rasterize_svg() {
@@ -117,12 +200,59 @@ rasterize_svg() {
 		return 0
 	fi
 
+	if command -v inkscape >/dev/null 2>&1; then
+		inkscape "$svg_path" --export-type=png --export-filename="$out_path" -w "$size" -h "$size" >/dev/null 2>&1
+		return 0
+	fi
+
+	if command -v magick >/dev/null 2>&1; then
+		magick -background none "$svg_path" -resize "${size}x${size}" "$out_path"
+		return 0
+	fi
+
+	if command -v convert >/dev/null 2>&1; then
+		convert -background none "$svg_path" -resize "${size}x${size}" "$out_path"
+		return 0
+	fi
+
+	if command -v python3 >/dev/null 2>&1; then
+		if python3 - "$svg_path" "$out_path" "$size" <<'PY' 2>/dev/null; then
+import sys
+svg_path, out_path, size = sys.argv[1], sys.argv[2], int(sys.argv[3])
+try:
+    import cairo, gi
+    gi.require_version("Rsvg", "2.0")
+    from gi.repository import Rsvg
+    handle = Rsvg.Handle.new_from_file(svg_path)
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+    ctx = cairo.Context(surface)
+    viewport = Rsvg.Rectangle()
+    viewport.x = 0.0
+    viewport.y = 0.0
+    viewport.width = float(size)
+    viewport.height = float(size)
+    handle.render_document(ctx, viewport)
+    surface.write_to_png(out_path)
+    sys.exit(0)
+except Exception:
+    pass
+try:
+    import cairosvg
+    cairosvg.svg2png(url=svg_path, write_to=out_path, output_width=size, output_height=size)
+    sys.exit(0)
+except Exception:
+    sys.exit(1)
+PY
+			return 0
+		fi
+	fi
+
 	return 1
 }
 
 write_desktop_entry() {
 	local dst="$1"
-	cat > "$dst" <<EOF
+	cat >"$dst" <<EOF
 [Desktop Entry]
 Name=${APP_NAME}
 Comment=File manager in Rust & GPUI inspired by GNOME Files (Nautilus)
@@ -178,6 +308,14 @@ fi
 
 write_desktop_entry "${BUNDLE_DIR}/share/applications/${PKG_NAME}.desktop"
 
+if [[ -f "data/${APPSTREAM_ID}.appdata.xml" ]]; then
+	mkdir -p "${BUNDLE_DIR}/share/metainfo"
+	cp "data/${APPSTREAM_ID}.appdata.xml" "${BUNDLE_DIR}/share/metainfo/${APPSTREAM_ID}.appdata.xml"
+	if command -v appstreamcli >/dev/null 2>&1; then
+		appstreamcli validate --no-net --pedantic "${BUNDLE_DIR}/share/metainfo/${APPSTREAM_ID}.appdata.xml" >/dev/null
+	fi
+fi
+
 if [[ -f "$ICON_SVG" ]]; then
 	cp "$ICON_SVG" "${BUNDLE_DIR}/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"
 	for size in 128 256; do
@@ -194,7 +332,7 @@ if [[ -f "LICENSE" ]]; then
 	cp "LICENSE" "${BUNDLE_DIR}/LICENSE"
 fi
 
-cat > "${BUNDLE_DIR}/install.sh" <<'EOF'
+cat >"${BUNDLE_DIR}/install.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 umask 022
@@ -204,6 +342,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 install -Dm755 "${SCRIPT_DIR}/bin/files" "${PREFIX}/bin/files"
 install -Dm644 "${SCRIPT_DIR}/share/applications/files-gpui.desktop" "${PREFIX}/share/applications/files-gpui.desktop"
+if [[ -f "${SCRIPT_DIR}/share/metainfo/com.carlosxfelipe.files.appdata.xml" ]]; then
+	install -Dm644 "${SCRIPT_DIR}/share/metainfo/com.carlosxfelipe.files.appdata.xml" "${PREFIX}/share/metainfo/com.carlosxfelipe.files.appdata.xml"
+fi
 install -Dm644 "${SCRIPT_DIR}/share/icons/hicolor/scalable/apps/files-gpui.svg" "${PREFIX}/share/icons/hicolor/scalable/apps/files-gpui.svg"
 
 for size in 128 256; do
@@ -224,7 +365,7 @@ echo "✅ Installed Files to ${PREFIX}"
 EOF
 chmod 755 "${BUNDLE_DIR}/install.sh"
 
-cat > "${BUNDLE_DIR}/uninstall.sh" <<'EOF'
+cat >"${BUNDLE_DIR}/uninstall.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 umask 022
@@ -233,6 +374,7 @@ PREFIX="${PREFIX:-$HOME/.local}"
 
 rm -f "${PREFIX}/bin/files"
 rm -f "${PREFIX}/share/applications/files-gpui.desktop"
+rm -f "${PREFIX}/share/metainfo/com.carlosxfelipe.files.appdata.xml"
 rm -f "${PREFIX}/share/icons/hicolor/scalable/apps/files-gpui.svg"
 rm -f "${PREFIX}/share/icons/hicolor/128x128/apps/files-gpui.png"
 rm -f "${PREFIX}/share/icons/hicolor/256x256/apps/files-gpui.png"
@@ -259,7 +401,7 @@ if [[ "$BUILD_DEB" == true ]]; then
 	if command -v dpkg-deb >/dev/null 2>&1; then
 		DEB_NAME="${PKG_NAME}_${VERSION}_${DEB_ARCH}.deb"
 		DEB_STAGING="$(mktemp -d)"
-		trap 'rm -rf "$DEB_STAGING"' EXIT
+		CLEANUP_DIRS+=("$DEB_STAGING")
 
 		mkdir -p "${DEB_STAGING}/DEBIAN" "${DEB_STAGING}/usr"
 		chmod 0755 "$DEB_STAGING" "${DEB_STAGING}/DEBIAN" "${DEB_STAGING}/usr"
@@ -267,7 +409,7 @@ if [[ "$BUILD_DEB" == true ]]; then
 		cp -a "${BUNDLE_DIR}/share" "${DEB_STAGING}/usr/"
 
 		INSTALLED_KB="$(du -sk "${DEB_STAGING}/usr" | awk '{print $1}')"
-		cat > "${DEB_STAGING}/DEBIAN/control" <<EOF
+		cat >"${DEB_STAGING}/DEBIAN/control" <<EOF
 Package: ${PKG_NAME}
 Version: ${VERSION}
 Section: utils
@@ -289,6 +431,185 @@ EOF
 		echo "✅ Successfully packaged: dist/${DEB_NAME}"
 	else
 		echo "⚠️  Warning: dpkg-deb not found, skipping .deb package"
+	fi
+fi
+
+if [[ "$BUILD_RPM" == true ]]; then
+	if command -v rpmbuild >/dev/null 2>&1; then
+		RPM_NAME="${PKG_NAME}-${VERSION}-1.${RPM_ARCH}.rpm"
+		RPM_TOPDIR="$(mktemp -d)"
+		CLEANUP_DIRS+=("$RPM_TOPDIR")
+		mkdir -p \
+			"${RPM_TOPDIR}/BUILD" \
+			"${RPM_TOPDIR}/BUILDROOT" \
+			"${RPM_TOPDIR}/RPMS" \
+			"${RPM_TOPDIR}/SOURCES" \
+			"${RPM_TOPDIR}/SPECS" \
+			"${RPM_TOPDIR}/SRPMS" \
+			"${RPM_TOPDIR}/tmp" \
+			"${RPM_TOPDIR}/rpmdb"
+
+		RPM_SPEC="${RPM_TOPDIR}/SPECS/${PKG_NAME}.spec"
+		if [[ -n "$TARGET_TRIPLE" ]]; then
+			RPM_AUTOREQ="no"
+			RPM_REQUIRES="Requires: glibc, libgcc, libxcb, libxkbcommon, libxkbcommon-x11, freetype, fontconfig"
+		else
+			RPM_AUTOREQ="yes"
+			RPM_REQUIRES="# Shared library requirements detected automatically by RPM"
+		fi
+
+		{
+			cat <<EOF
+%global debug_package %{nil}
+%define _build_id_links none
+
+Name:           ${PKG_NAME}
+Version:        ${VERSION}
+Release:        1
+Summary:        File manager in Rust & GPUI inspired by GNOME Files (Nautilus)
+License:        GPL-3.0-or-later
+URL:            https://github.com/carlosxfelipe/files
+BuildArch:      ${RPM_ARCH}
+AutoReq:        ${RPM_AUTOREQ}
+${RPM_REQUIRES}
+Recommends:     libwayland-client, vulkan-loader, zip, ffmpeg
+
+%description
+Hardware-accelerated Adwaita file manager written in Rust using GPUI,
+with support for Wayland and X11 on Linux.
+
+%install
+mkdir -p %{buildroot}/usr/bin
+mkdir -p %{buildroot}/usr/share/applications
+mkdir -p %{buildroot}/usr/share/icons/hicolor/scalable/apps
+install -m 0755 "${BUNDLE_DIR}/bin/${EXEC_NAME}" "%{buildroot}/usr/bin/${EXEC_NAME}"
+install -m 0644 "${BUNDLE_DIR}/share/applications/${PKG_NAME}.desktop" "%{buildroot}/usr/share/applications/${PKG_NAME}.desktop"
+install -m 0644 "${BUNDLE_DIR}/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg" "%{buildroot}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"
+EOF
+			if [[ -f "${BUNDLE_DIR}/share/metainfo/${APPSTREAM_ID}.appdata.xml" ]]; then
+				echo "mkdir -p %{buildroot}/usr/share/metainfo"
+				echo "install -m 0644 \"${BUNDLE_DIR}/share/metainfo/${APPSTREAM_ID}.appdata.xml\" \"%{buildroot}/usr/share/metainfo/${APPSTREAM_ID}.appdata.xml\""
+			fi
+			for size in 128 256; do
+				if [[ -f "${BUNDLE_DIR}/share/icons/hicolor/${size}x${size}/apps/${PKG_NAME}.png" ]]; then
+					echo "mkdir -p %{buildroot}/usr/share/icons/hicolor/${size}x${size}/apps"
+					echo "install -m 0644 \"${BUNDLE_DIR}/share/icons/hicolor/${size}x${size}/apps/${PKG_NAME}.png\" \"%{buildroot}/usr/share/icons/hicolor/${size}x${size}/apps/${PKG_NAME}.png\""
+				fi
+			done
+			if [[ -f "${BUNDLE_DIR}/LICENSE" ]]; then
+				echo "mkdir -p %{buildroot}/usr/share/licenses/%{name}"
+				echo "install -m 0644 \"${BUNDLE_DIR}/LICENSE\" \"%{buildroot}/usr/share/licenses/%{name}/LICENSE\""
+			fi
+
+			cat <<EOF
+
+%files
+%attr(0755, root, root) /usr/bin/${EXEC_NAME}
+%attr(0644, root, root) /usr/share/applications/${PKG_NAME}.desktop
+%attr(0644, root, root) /usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg
+EOF
+			if [[ -f "${BUNDLE_DIR}/share/metainfo/${APPSTREAM_ID}.appdata.xml" ]]; then
+				echo "%attr(0644, root, root) /usr/share/metainfo/${APPSTREAM_ID}.appdata.xml"
+			fi
+			for size in 128 256; do
+				if [[ -f "${BUNDLE_DIR}/share/icons/hicolor/${size}x${size}/apps/${PKG_NAME}.png" ]]; then
+					echo "%attr(0644, root, root) /usr/share/icons/hicolor/${size}x${size}/apps/${PKG_NAME}.png"
+				fi
+			done
+			if [[ -f "${BUNDLE_DIR}/LICENSE" ]]; then
+				echo "%dir /usr/share/licenses/%{name}"
+				echo "%attr(0644, root, root) /usr/share/licenses/%{name}/LICENSE"
+			fi
+		} >"$RPM_SPEC"
+
+		echo "📦 Creating Fedora/RPM package: dist/${RPM_NAME}"
+		rpmbuild -bb \
+			--define "_topdir ${RPM_TOPDIR}" \
+			--define "_tmppath ${RPM_TOPDIR}/tmp" \
+			--define "_dbpath ${RPM_TOPDIR}/rpmdb" \
+			--define "_buildrootdir ${RPM_TOPDIR}/BUILDROOT" \
+			--target "${RPM_ARCH}" \
+			"$RPM_SPEC" >/dev/null
+
+		BUILT_RPM="$(find "${RPM_TOPDIR}/RPMS" -name "*.rpm" -type f | head -n 1)"
+		if [[ -z "$BUILT_RPM" || ! -f "$BUILT_RPM" ]]; then
+			echo "❌ Error: failed to locate built .rpm package" >&2
+			exit 1
+		fi
+		cp "$BUILT_RPM" "${DIST_DIR}/${RPM_NAME}"
+		echo "✅ Successfully packaged: dist/${RPM_NAME}"
+	else
+		echo "⚠️  Warning: rpmbuild not found, skipping .rpm package"
+	fi
+fi
+
+if [[ "$BUILD_APPIMAGE" == true ]]; then
+	if [[ -z "$APPIMAGE_ARCH" ]] || ! [[ "$APPIMAGE_ARCH" =~ ^(x86_64|aarch64|armhf|i686)$ ]]; then
+		echo "⚠️  Warning: unsupported architecture '${ARCH}' for AppImage, skipping AppImage"
+	elif APPIMAGETOOL_BIN="$(ensure_appimagetool "$APPIMAGE_ARCH")"; then
+		APPIMAGE_NAME="${APP_NAME}-${VERSION}-linux-${APPIMAGE_ARCH}.AppImage"
+		APPDIR_PARENT="$(mktemp -d)"
+		CLEANUP_DIRS+=("$APPDIR_PARENT")
+		APPDIR="${APPDIR_PARENT}/${APP_NAME}.AppDir"
+
+		mkdir -p \
+			"${APPDIR}/usr/bin" \
+			"${APPDIR}/usr/share/applications" \
+			"${APPDIR}/usr/share/icons/hicolor/scalable/apps"
+
+		cp "${BUNDLE_DIR}/bin/${EXEC_NAME}" "${APPDIR}/usr/bin/${EXEC_NAME}"
+		chmod 0755 "${APPDIR}/usr/bin/${EXEC_NAME}"
+
+		cp "${BUNDLE_DIR}/share/applications/${PKG_NAME}.desktop" "${APPDIR}/${PKG_NAME}.desktop"
+		cp "${BUNDLE_DIR}/share/applications/${PKG_NAME}.desktop" "${APPDIR}/usr/share/applications/${PKG_NAME}.desktop"
+
+		if [[ -f "${BUNDLE_DIR}/share/metainfo/${APPSTREAM_ID}.appdata.xml" ]]; then
+			mkdir -p "${APPDIR}/usr/share/metainfo"
+			cp "${BUNDLE_DIR}/share/metainfo/${APPSTREAM_ID}.appdata.xml" "${APPDIR}/usr/share/metainfo/${APPSTREAM_ID}.appdata.xml"
+		fi
+
+		if [[ -f "${BUNDLE_DIR}/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg" ]]; then
+			cp "${BUNDLE_DIR}/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg" "${APPDIR}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg"
+		fi
+		for size in 128 256; do
+			png_src="${BUNDLE_DIR}/share/icons/hicolor/${size}x${size}/apps/${PKG_NAME}.png"
+			if [[ -f "$png_src" ]]; then
+				mkdir -p "${APPDIR}/usr/share/icons/hicolor/${size}x${size}/apps"
+				cp "$png_src" "${APPDIR}/usr/share/icons/hicolor/${size}x${size}/apps/${PKG_NAME}.png"
+			fi
+		done
+		if [[ -f "${APPDIR}/usr/share/icons/hicolor/256x256/apps/${PKG_NAME}.png" ]]; then
+			cp "${APPDIR}/usr/share/icons/hicolor/256x256/apps/${PKG_NAME}.png" "${APPDIR}/${PKG_NAME}.png"
+			cp "${APPDIR}/usr/share/icons/hicolor/256x256/apps/${PKG_NAME}.png" "${APPDIR}/.DirIcon"
+		else
+			echo "⚠️  Warning: 256x256 PNG icon missing; AppImage .DirIcon will not be created (install rsvg-convert, resvg, inkscape, imagemagick, or python3-gi + librsvg2)" >&2
+			if [[ -f "${APPDIR}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg" ]]; then
+				cp "${APPDIR}/usr/share/icons/hicolor/scalable/apps/${PKG_NAME}.svg" "${APPDIR}/${PKG_NAME}.svg"
+			fi
+		fi
+
+		if [[ -f "${BUNDLE_DIR}/LICENSE" ]]; then
+			mkdir -p "${APPDIR}/usr/share/licenses/${PKG_NAME}"
+			cp "${BUNDLE_DIR}/LICENSE" "${APPDIR}/usr/share/licenses/${PKG_NAME}/LICENSE"
+		fi
+
+		cat >"${APPDIR}/AppRun" <<'EOF'
+#!/bin/sh
+SELF=$(readlink -f "$0")
+HERE=${SELF%/*}
+export PATH="${HERE}/usr/bin:${PATH}"
+export LD_LIBRARY_PATH="${HERE}/usr/lib:${LD_LIBRARY_PATH:-}"
+exec "${HERE}/usr/bin/files" "$@"
+EOF
+		chmod 0755 "${APPDIR}/AppRun"
+
+		rm -f "${DIST_DIR}/${APPIMAGE_NAME}"
+		echo "📦 Creating AppImage: dist/${APPIMAGE_NAME}"
+		ARCH="$APPIMAGE_ARCH" APPIMAGE_EXTRACT_AND_RUN=1 "$APPIMAGETOOL_BIN" -n "$APPDIR" "${DIST_DIR}/${APPIMAGE_NAME}"
+		chmod 0755 "${DIST_DIR}/${APPIMAGE_NAME}"
+		echo "✅ Successfully packaged: dist/${APPIMAGE_NAME}"
+	else
+		echo "⚠️  Warning: appimagetool unavailable, skipping AppImage package"
 	fi
 fi
 
