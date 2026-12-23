@@ -2384,10 +2384,14 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) {
         #[cfg(not(target_os = "macos"))]
-        if self.popup_menu.is_some() {
+        if let Some(ref mut menu) = self.popup_menu {
             if event.keystroke.key == "escape" {
-                self.popup_menu = None;
-                self.focus_handle.focus(window, cx);
+                if !menu.submenu_path.is_empty() {
+                    menu.submenu_path.pop();
+                } else {
+                    self.popup_menu = None;
+                    self.focus_handle.focus(window, cx);
+                }
                 cx.notify();
             }
             return;
@@ -2432,7 +2436,19 @@ impl FilesWindow {
         }
         if event.keystroke.key == "enter" && !self.active().selected_paths.is_empty() {
             if let Some(first) = self.active().selected_entries().first().cloned() {
-                self.activate_entry(&first, cx);
+                let mods = &event.keystroke.modifiers;
+                if first.is_dir
+                    && crate::app_state::is_secondary_modifier(mods)
+                    && !mods.shift
+                    && !mods.alt
+                {
+                    self.open_new_tab(PlaceKind::Directory(first.path), cx);
+                } else if first.is_dir && mods.shift && !mods.control && !mods.platform && !mods.alt
+                {
+                    spawn_new_window(PlaceKind::Directory(first.path), None, cx);
+                } else if !mods.control && !mods.platform && !mods.shift && !mods.alt {
+                    self.activate_entry(&first, cx);
+                }
             }
         }
         let len = self.active().visible_entries.len();

@@ -37,11 +37,20 @@ enum MenuSpecItem {
         danger: bool,
         callback: MenuCallback,
     },
+    Submenu {
+        #[allow(dead_code)]
+        id: &'static str,
+        label: &'static str,
+        items: Vec<MenuSpecItem>,
+    },
     Divider,
     Header(&'static str),
 }
 
 impl MenuSpecItem {
+    fn submenu(id: &'static str, label: &'static str, items: Vec<MenuSpecItem>) -> Self {
+        Self::Submenu { id, label, items }
+    }
     #[allow(clippy::too_many_arguments)]
     fn action(
         id: &'static str,
@@ -154,14 +163,13 @@ mod macos_menu {
             }
             "ctx-cut" => Some("scissors"),
             "ctx-copy" => Some("doc.on.doc"),
-            "ctx-dup" => Some("plus.square.on.square"),
             "ctx-compress" => Some("archivebox"),
             "ctx-rename" | "sb-ctx-bm-rename" => Some("pencil"),
             "ctx-star" => Some("star"),
             "ctx-bookmark" | "pb-bookmark" => Some("bookmark"),
             "ctx-unbookmark" | "pb-unbookmark" | "sb-ctx-bm-remove" => Some("bookmark.slash"),
             "ctx-trash" => Some("trash"),
-            "ctx-del-perm" | "ctx-del-perm2" => Some("xmark.bin"),
+            "ctx-del-perm" => Some("xmark.bin"),
             "ctx-restore" | "mm-undo" => Some("arrow.uturn.backward"),
             "mm-redo" => Some("arrow.uturn.forward"),
             "ctx-props" | "ctx-bg-props" | "sb-ctx-props" | "pb-props" | "mm-about" => {
@@ -210,88 +218,113 @@ mod macos_menu {
 
         let mut callbacks: Vec<Option<super::MenuCallback>> = Vec::with_capacity(items.len());
 
-        for item_spec in items {
-            match item_spec {
-                MenuSpecItem::Divider => {
-                    menu.addItem(&NSMenuItem::separatorItem(mtm));
-                }
-                MenuSpecItem::Header(title) => {
-                    let ns_item = unsafe {
-                        NSMenuItem::initWithTitle_action_keyEquivalent(
-                            mtm.alloc(),
-                            &NSString::from_str(title),
-                            None,
-                            &NSString::from_str(""),
-                        )
-                    };
-                    ns_item.setEnabled(false);
-                    menu.addItem(&ns_item);
-                }
-                MenuSpecItem::Action {
-                    id,
-                    label,
-                    mac_key,
-                    mac_cmd,
-                    mac_shift,
-                    checked,
-                    enabled,
-                    callback,
-                    ..
-                } => {
-                    let tag = callbacks.len() as isize;
-                    callbacks.push(Some(callback));
-
-                    let ns_item = unsafe {
-                        NSMenuItem::initWithTitle_action_keyEquivalent(
-                            mtm.alloc(),
-                            &NSString::from_str(label),
-                            Some(sel!(menuItemClicked:)),
-                            &NSString::from_str(mac_key),
-                        )
-                    };
-                    if !mac_key.is_empty() {
-                        let mut flags = NSEventModifierFlags::empty();
-                        if mac_cmd {
-                            flags |= NSEventModifierFlags::Command;
-                        }
-                        if mac_shift {
-                            flags |= NSEventModifierFlags::Shift;
-                        }
-                        ns_item.setKeyEquivalentModifierMask(flags);
+        fn populate_ns_menu(
+            mtm: MainThreadMarker,
+            menu: &NSMenu,
+            items: Vec<MenuSpecItem>,
+            target: &AnyObject,
+            callbacks: &mut Vec<Option<super::MenuCallback>>,
+        ) {
+            for item_spec in items {
+                match item_spec {
+                    MenuSpecItem::Divider => {
+                        menu.addItem(&NSMenuItem::separatorItem(mtm));
                     }
-                    unsafe { ns_item.setTarget(Some(&target)) };
-                    ns_item.setTag(tag);
-                    ns_item.setEnabled(enabled);
-                    if let Some(is_checked) = checked {
-                        ns_item.setState(if is_checked {
-                            NSControlStateValueOn
-                        } else {
-                            NSControlStateValueOff
-                        });
-                    } else if let Some(sym) = sf_symbol_for_menu_id(id)
-                        && let Some(img) =
-                            NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                                &NSString::from_str(sym),
+                    MenuSpecItem::Header(title) => {
+                        let ns_item = unsafe {
+                            NSMenuItem::initWithTitle_action_keyEquivalent(
+                                mtm.alloc(),
+                                &NSString::from_str(title),
                                 None,
+                                &NSString::from_str(""),
                             )
-                    {
-                        ns_item.setImage(Some(&img));
-                        unsafe {
-                            let responds: bool = msg_send![
-                                &*ns_item,
-                                respondsToSelector: sel!(setPreferredImageVisibility:)
-                            ];
-                            if responds {
-                                // NSMenuItemImageVisibilityVisible = 1 (required on macOS 26+/Tahoe).
-                                let _: () =
-                                    msg_send![&*ns_item, setPreferredImageVisibility: 1isize];
+                        };
+                        ns_item.setEnabled(false);
+                        menu.addItem(&ns_item);
+                    }
+                    MenuSpecItem::Submenu { label, items, .. } => {
+                        let ns_item = unsafe {
+                            NSMenuItem::initWithTitle_action_keyEquivalent(
+                                mtm.alloc(),
+                                &NSString::from_str(label),
+                                None,
+                                &NSString::from_str(""),
+                            )
+                        };
+                        let sub = NSMenu::new(mtm);
+                        sub.setAutoenablesItems(false);
+                        populate_ns_menu(mtm, &sub, items, target, callbacks);
+                        ns_item.setSubmenu(Some(&sub));
+                        menu.addItem(&ns_item);
+                    }
+                    MenuSpecItem::Action {
+                        id,
+                        label,
+                        mac_key,
+                        mac_cmd,
+                        mac_shift,
+                        checked,
+                        enabled,
+                        callback,
+                        ..
+                    } => {
+                        let tag = callbacks.len() as isize;
+                        callbacks.push(Some(callback));
+
+                        let ns_item = unsafe {
+                            NSMenuItem::initWithTitle_action_keyEquivalent(
+                                mtm.alloc(),
+                                &NSString::from_str(label),
+                                Some(sel!(menuItemClicked:)),
+                                &NSString::from_str(mac_key),
+                            )
+                        };
+                        if !mac_key.is_empty() {
+                            let mut flags = NSEventModifierFlags::empty();
+                            if mac_cmd {
+                                flags |= NSEventModifierFlags::Command;
+                            }
+                            if mac_shift {
+                                flags |= NSEventModifierFlags::Shift;
+                            }
+                            ns_item.setKeyEquivalentModifierMask(flags);
+                        }
+                        unsafe { ns_item.setTarget(Some(target)) };
+                        ns_item.setTag(tag);
+                        ns_item.setEnabled(enabled);
+                        if let Some(is_checked) = checked {
+                            ns_item.setState(if is_checked {
+                                NSControlStateValueOn
+                            } else {
+                                NSControlStateValueOff
+                            });
+                        } else if let Some(sym) = sf_symbol_for_menu_id(id)
+                            && let Some(img) =
+                                NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                                    &NSString::from_str(sym),
+                                    None,
+                                )
+                        {
+                            ns_item.setImage(Some(&img));
+                            unsafe {
+                                let responds: bool = msg_send![
+                                    &*ns_item,
+                                    respondsToSelector: sel!(setPreferredImageVisibility:)
+                                ];
+                                if responds {
+                                    // NSMenuItemImageVisibilityVisible = 1 (required on macOS 26+/Tahoe).
+                                    let _: () =
+                                        msg_send![&*ns_item, setPreferredImageVisibility: 1isize];
+                                }
                             }
                         }
+                        menu.addItem(&ns_item);
                     }
-                    menu.addItem(&ns_item);
                 }
             }
         }
+
+        populate_ns_menu(mtm, &menu, items, &target, &mut callbacks);
 
         let bounds = ns_view.bounds();
         let mut x = f64::from(f32::from(position.x));
@@ -340,6 +373,52 @@ pub(super) struct PopupMenuState {
     position: Point<Pixels>,
     align_right: bool,
     items: Vec<MenuSpecItem>,
+    pub(super) submenu_path: Vec<usize>,
+}
+
+#[cfg(not(target_os = "macos"))]
+fn active_menu_page<'a>(
+    items: &'a [MenuSpecItem],
+    path: &[usize],
+) -> (Option<&'static str>, &'a [MenuSpecItem]) {
+    let mut current = items;
+    let mut title = None;
+    for &idx in path {
+        if let Some(MenuSpecItem::Submenu {
+            label, items: sub, ..
+        }) = current.get(idx)
+        {
+            title = Some(*label);
+            current = sub;
+        } else {
+            break;
+        }
+    }
+    (title, current)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn take_action_callback(
+    items: &mut [MenuSpecItem],
+    path: &[usize],
+    action_idx: usize,
+) -> Option<MenuCallback> {
+    let mut current = items;
+    for &idx in path {
+        if let Some(MenuSpecItem::Submenu { items: sub, .. }) = current.get_mut(idx) {
+            current = sub;
+        } else {
+            return None;
+        }
+    }
+    if let Some(MenuSpecItem::Action { callback, .. }) = current
+        .get_mut(action_idx)
+        .map(|slot| std::mem::replace(slot, MenuSpecItem::Divider))
+    {
+        Some(callback)
+    } else {
+        None
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -350,6 +429,9 @@ fn format_linux_shortcut(raw: &str) -> String {
     if raw == "⌘⌫" {
         return "Delete".to_string();
     }
+    if raw == "↵" {
+        return "Return".to_string();
+    }
     let has_cmd = raw.contains('⌘');
     let has_shift = raw.contains('⇧');
     if !has_cmd && !has_shift {
@@ -359,6 +441,7 @@ fn format_linux_shortcut(raw: &str) -> String {
     let key = match rest.as_str() {
         "⌫" => "Backspace",
         "Del" => "Delete",
+        "↵" => "Return",
         "/" => "?",
         other => other,
     };
@@ -393,6 +476,7 @@ fn show_menu(
             position,
             align_right,
             items,
+            submenu_path: Vec::new(),
         });
         cx.notify();
     }
@@ -406,7 +490,7 @@ impl FilesWindow {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         use crate::app_state::{sp, ui_scale};
-        use gpui::{MouseButton, div, prelude::*, px};
+        use gpui::{MouseButton, div, prelude::*, px, svg};
 
         let menu = self.popup_menu.as_ref()?;
         let theme = &self.theme;
@@ -415,16 +499,108 @@ impl FilesWindow {
         let vw: f32 = viewport.width / px(1.0);
         let vh: f32 = viewport.height / px(1.0);
 
-        let menu_w_base: f32 = 240.0;
-        let menu_w_px: f32 = menu_w_base * scale;
+        let (submenu_title, page_items) = active_menu_page(&menu.items, &menu.submenu_path);
+
+        let has_any_check = page_items.iter().any(|m| {
+            matches!(
+                m,
+                MenuSpecItem::Action {
+                    checked: Some(_),
+                    ..
+                }
+            )
+        });
+
+        let text_sys = window.text_system();
+        let base_font = window.text_style().font();
+        let label_font_size = px(14.0 * scale);
+        let shortcut_font_size = px(12.0 * scale);
+        let measure_px = |text: &str, font_size: Pixels| -> f32 {
+            if text.is_empty() {
+                return 0.0;
+            }
+            let run = gpui::TextRun {
+                len: text.len(),
+                font: base_font.clone(),
+                color: gpui::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            f32::from(
+                text_sys
+                    .shape_line(text.to_string().into(), font_size, &[run], None)
+                    .width,
+            )
+        };
+
+        let mut required_w_px: f32 = 240.0 * scale;
+        let mut measure_slice = |items_slice: &[MenuSpecItem], header_title: Option<&str>| {
+            let slice_has_check = items_slice.iter().any(|m| {
+                matches!(
+                    m,
+                    MenuSpecItem::Action {
+                        checked: Some(_),
+                        ..
+                    }
+                )
+            });
+            let check_w = if slice_has_check { 22.0 * scale } else { 0.0 };
+            if let Some(title) = header_title {
+                let w = 68.0 * scale + measure_px(title, label_font_size);
+                required_w_px = required_w_px.max(w);
+            }
+            for item in items_slice {
+                match item {
+                    MenuSpecItem::Divider => {}
+                    MenuSpecItem::Header(title) => {
+                        let w = 28.0 * scale + measure_px(title, shortcut_font_size);
+                        required_w_px = required_w_px.max(w);
+                    }
+                    MenuSpecItem::Submenu { label, .. } => {
+                        let w = 40.0 * scale
+                            + check_w
+                            + measure_px(label, label_font_size)
+                            + 24.0 * scale;
+                        required_w_px = required_w_px.max(w);
+                    }
+                    MenuSpecItem::Action {
+                        label, shortcut, ..
+                    } => {
+                        let shortcut_text = format_linux_shortcut(shortcut);
+                        let label_w = measure_px(label, label_font_size);
+                        let shortcut_w = if shortcut_text.is_empty() {
+                            0.0
+                        } else {
+                            20.0 * scale + measure_px(&shortcut_text, shortcut_font_size)
+                        };
+                        let row_w = 40.0 * scale + check_w + label_w + shortcut_w;
+                        required_w_px = required_w_px.max(row_w);
+                    }
+                }
+            }
+        };
+
+        measure_slice(&menu.items, None);
+        for item in &menu.items {
+            if let MenuSpecItem::Submenu { label, items, .. } = item {
+                measure_slice(items, Some(label));
+            }
+        }
+
+        let menu_w_px: f32 = if vw > 32.0 {
+            required_w_px.min(vw - 16.0)
+        } else {
+            required_w_px
+        };
         let est_h_px: f32 = (12.0
-            + menu
-                .items
+            + if submenu_title.is_some() { 34.0 } else { 0.0 }
+            + page_items
                 .iter()
                 .map(|it| match it {
                     MenuSpecItem::Divider => 9.0,
                     MenuSpecItem::Header(_) => 24.0,
-                    MenuSpecItem::Action { .. } => 30.0,
+                    MenuSpecItem::Action { .. } | MenuSpecItem::Submenu { .. } => 32.0,
                 })
                 .sum::<f32>())
             * scale;
@@ -444,14 +620,57 @@ impl FilesWindow {
             y = y.clamp(8.0, (vh - est_h_px - 8.0).max(8.0));
         }
 
-        let mut rows: Vec<gpui::AnyElement> = Vec::with_capacity(menu.items.len());
-        for (idx, item) in menu.items.iter().enumerate() {
+        let mut rows: Vec<gpui::AnyElement> = Vec::with_capacity(page_items.len() + 2);
+        if let Some(title) = submenu_title {
+            rows.push(
+                div()
+                    .id("linux-popup-back")
+                    .mx_1p5()
+                    .mb_1()
+                    .px_2p5()
+                    .h(sp(30.0))
+                    .rounded_lg()
+                    .cursor_pointer()
+                    .bg(theme.hover_bg)
+                    .hover(|s| s.bg(theme.active_bg))
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(ref mut state) = this.popup_menu {
+                            state.submenu_path.pop();
+                        }
+                        cx.notify();
+                    }))
+                    .child(
+                        svg()
+                            .path("icons/back.svg")
+                            .size(sp(14.0))
+                            .text_color(theme.text_secondary),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .child(title),
+                    )
+                    .into_any_element(),
+            );
+        }
+
+        for (idx, item) in page_items.iter().enumerate() {
             match item {
                 MenuSpecItem::Divider => {
                     rows.push(
                         div()
                             .my_1()
-                            .mx_2()
                             .h(px(1.0))
                             .bg(theme.subtle_border)
                             .into_any_element(),
@@ -466,9 +685,55 @@ impl FilesWindow {
                             .text_xs()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme.text_muted)
+                            .whitespace_nowrap()
                             .child(*title)
                             .into_any_element(),
                     );
+                }
+                MenuSpecItem::Submenu { label, .. } => {
+                    let mut row = div()
+                        .id(("linux-popup-sub", idx))
+                        .mx_1p5()
+                        .px_2p5()
+                        .h(sp(30.0))
+                        .rounded_lg()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.hover_bg))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(theme.text)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(ref mut state) = this.popup_menu {
+                                state.submenu_path.push(idx);
+                            }
+                            cx.notify();
+                        }));
+
+                    if has_any_check {
+                        row = row.child(div().w(sp(14.0)).flex_shrink_0());
+                    }
+
+                    row = row
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .whitespace_nowrap()
+                                .truncate()
+                                .child(*label),
+                        )
+                        .child(
+                            svg()
+                                .path("icons/chevron-right.svg")
+                                .size(sp(13.0))
+                                .flex_shrink_0()
+                                .text_color(theme.text_secondary),
+                        );
+
+                    rows.push(row.into_any_element());
                 }
                 MenuSpecItem::Action {
                     label,
@@ -494,22 +759,13 @@ impl FilesWindow {
                         (Some(false), false) => "",
                         (None, _) => "",
                     };
-                    let has_any_check = menu.items.iter().any(|m| {
-                        matches!(
-                            m,
-                            MenuSpecItem::Action {
-                                checked: Some(_),
-                                ..
-                            }
-                        )
-                    });
 
                     let mut row = div()
                         .id(("linux-popup-item", idx))
-                        .mx_1()
+                        .mx_1p5()
                         .px_2p5()
-                        .h(sp(28.0))
-                        .rounded_md()
+                        .h(sp(30.0))
+                        .rounded_lg()
                         .flex()
                         .items_center()
                         .gap_2()
@@ -528,10 +784,11 @@ impl FilesWindow {
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(mut state) = this.popup_menu.take()
-                                    && let Some(MenuSpecItem::Action { callback, .. }) = state
-                                        .items
-                                        .get_mut(idx)
-                                        .map(|slot| std::mem::replace(slot, MenuSpecItem::Divider))
+                                    && let Some(callback) = take_action_callback(
+                                        &mut state.items,
+                                        &state.submenu_path,
+                                        idx,
+                                    )
                                 {
                                     callback(this, window, cx);
                                     cx.notify();
@@ -543,6 +800,7 @@ impl FilesWindow {
                         row = row.child(
                             div()
                                 .w(sp(14.0))
+                                .flex_shrink_0()
                                 .text_xs()
                                 .text_color(if *checked == Some(true) {
                                     theme.accent
@@ -553,11 +811,20 @@ impl FilesWindow {
                         );
                     }
 
-                    row = row.child(div().flex_1().truncate().child(*label));
+                    row = row.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .whitespace_nowrap()
+                            .truncate()
+                            .child(*label),
+                    );
 
                     if !shortcut_text.is_empty() {
                         row = row.child(
                             div()
+                                .flex_shrink_0()
+                                .whitespace_nowrap()
                                 .text_xs()
                                 .text_color(theme.text_muted)
                                 .child(shortcut_text),
@@ -596,7 +863,7 @@ impl FilesWindow {
                         .absolute()
                         .left(px(x))
                         .top(px(y))
-                        .w(sp(menu_w_base))
+                        .w(px(menu_w_px))
                         .max_h(px(max_h))
                         .overflow_y_scroll()
                         .py_1p5()
@@ -1085,7 +1352,6 @@ impl FilesWindow {
         let in_trash = matches!(self.active().place, PlaceKind::Trash);
         let trash_has_items = in_trash && !self.active().raw_entries.is_empty();
         let has_clipboard = cx.global::<AppState>().clipboard.is_some();
-        let show_del_perm = cx.global::<AppState>().settings.show_delete_permanently;
 
         let mut items = Vec::new();
 
@@ -1112,7 +1378,7 @@ impl FilesWindow {
                 ));
                 items.push(MenuSpecItem::action(
                     "ctx-del-perm",
-                    tr("Delete Permanently…"),
+                    tr("Delete Permanently"),
                     "",
                     "",
                     false,
@@ -1136,50 +1402,60 @@ impl FilesWindow {
                     |this, _, cx| this.open_properties_modal(cx),
                 ));
             } else {
-                items.push(MenuSpecItem::action(
-                    "ctx-open",
-                    tr("Open"),
-                    "↵",
-                    "\r",
-                    false,
-                    false,
-                    None,
-                    true,
-                    false,
-                    move |this, _, cx| this.activate_entry(&first, cx),
-                ));
-
                 if selected.len() == 1 && selected[0].is_dir {
                     let dir_path = selected[0].path.clone();
                     let dir_win = dir_path.clone();
                     let dir_term = dir_path.clone();
-                    items.push(MenuSpecItem::action(
-                        "ctx-open-tab",
-                        tr("Open in New Tab"),
-                        "",
-                        "",
-                        false,
-                        false,
-                        None,
-                        true,
-                        false,
-                        move |this, _, cx| {
-                            this.open_new_tab(PlaceKind::Directory(dir_path.clone()), cx);
-                        },
-                    ));
-                    items.push(MenuSpecItem::action(
-                        "ctx-open-win",
-                        tr("Open in New Window"),
-                        "",
-                        "",
-                        false,
-                        false,
-                        None,
-                        true,
-                        false,
-                        move |_, _, cx| {
-                            spawn_new_window(PlaceKind::Directory(dir_win.clone()), None, cx);
-                        },
+                    let open_entry = first.clone();
+                    items.push(MenuSpecItem::submenu(
+                        "ctx-open-sub",
+                        tr("Open"),
+                        vec![
+                            MenuSpecItem::action(
+                                "ctx-open",
+                                tr("Open"),
+                                "↵",
+                                "\r",
+                                false,
+                                false,
+                                None,
+                                true,
+                                false,
+                                move |this, _, cx| this.activate_entry(&open_entry, cx),
+                            ),
+                            MenuSpecItem::action(
+                                "ctx-open-tab",
+                                tr("Open in New Tab"),
+                                "⌘↵",
+                                "\r",
+                                true,
+                                false,
+                                None,
+                                true,
+                                false,
+                                move |this, _, cx| {
+                                    this.open_new_tab(PlaceKind::Directory(dir_path.clone()), cx);
+                                },
+                            ),
+                            MenuSpecItem::action(
+                                "ctx-open-win",
+                                tr("Open in New Window"),
+                                "⇧↵",
+                                "\r",
+                                false,
+                                true,
+                                None,
+                                true,
+                                false,
+                                move |_, _, cx| {
+                                    spawn_new_window(
+                                        PlaceKind::Directory(dir_win.clone()),
+                                        None,
+                                        cx,
+                                    );
+                                },
+                            ),
+                        ],
                     ));
                     items.push(MenuSpecItem::action(
                         "ctx-open-term",
@@ -1196,6 +1472,19 @@ impl FilesWindow {
                                 this.show_toast(e.to_string(), true, cx);
                             }
                         },
+                    ));
+                } else {
+                    items.push(MenuSpecItem::action(
+                        "ctx-open",
+                        tr("Open"),
+                        "↵",
+                        "\r",
+                        false,
+                        false,
+                        None,
+                        true,
+                        false,
+                        move |this, _, cx| this.activate_entry(&first, cx),
                     ));
                 }
 
@@ -1226,20 +1515,6 @@ impl FilesWindow {
                     false,
                     |this, _, cx| this.copy_selection(ClipboardMode::Copy, cx),
                 ));
-                if in_dir && !any_protected {
-                    items.push(MenuSpecItem::action(
-                        "ctx-dup",
-                        tr("Duplicate"),
-                        "⌘D",
-                        "d",
-                        true,
-                        false,
-                        None,
-                        true,
-                        false,
-                        |this, _, cx| this.duplicate_selection(cx),
-                    ));
-                }
                 let all_archives = !selected.is_empty()
                     && selected.iter().all(|e| {
                         !e.is_dir
@@ -1264,20 +1539,6 @@ impl FilesWindow {
                                     )
                                 })
                     });
-                if in_dir && !all_archives {
-                    items.push(MenuSpecItem::action(
-                        "ctx-compress",
-                        tr("Compress"),
-                        "",
-                        "",
-                        false,
-                        false,
-                        None,
-                        true,
-                        false,
-                        |this, _, cx| this.compress_selection(cx),
-                    ));
-                }
                 items.push(MenuSpecItem::Divider);
                 if selected.len() == 1 && !any_protected {
                     items.push(MenuSpecItem::action(
@@ -1308,6 +1569,21 @@ impl FilesWindow {
                         move |this, _, cx| this.paste_into_dir(paste_dir.clone(), cx),
                     ));
                 }
+                if in_dir && !all_archives {
+                    items.push(MenuSpecItem::action(
+                        "ctx-compress",
+                        tr("Compress"),
+                        "",
+                        "",
+                        false,
+                        false,
+                        None,
+                        true,
+                        false,
+                        |this, _, cx| this.compress_selection(cx),
+                    ));
+                }
+                items.push(MenuSpecItem::Divider);
                 items.push(MenuSpecItem::action(
                     "ctx-star",
                     if all_starred {
@@ -1382,25 +1658,9 @@ impl FilesWindow {
                         false,
                         None,
                         true,
-                        true,
+                        false,
                         |this, _, cx| this.trash_selection(cx),
                     ));
-                    if show_del_perm {
-                        items.push(MenuSpecItem::action(
-                            "ctx-del-perm2",
-                            tr("Delete Permanently…"),
-                            "⇧Del",
-                            "",
-                            false,
-                            false,
-                            None,
-                            true,
-                            true,
-                            move |this, _, cx| {
-                                this.request_permanent_delete(sel_paths_del.clone(), cx);
-                            },
-                        ));
-                    }
                 }
                 items.push(MenuSpecItem::Divider);
                 items.push(MenuSpecItem::action(
