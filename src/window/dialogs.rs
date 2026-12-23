@@ -51,8 +51,8 @@ impl FilesWindow {
             theme.text
         };
 
-        let left_offset = if self.sidebar_visible {
-            self.sidebar_width * ui_scale(window)
+        let left_offset = if self.effective_sidebar_visible(window) {
+            self.effective_sidebar_width(window) * ui_scale(window)
         } else {
             0.0
         };

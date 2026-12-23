@@ -283,6 +283,8 @@ pub struct FilesWindow {
     pub active_tab: usize,
     pub theme: AdwaitaTheme,
     pub sidebar_visible: bool,
+    pub sidebar_narrow: bool,
+    pub sidebar_narrow_override: bool,
     pub sidebar_width: f32,
     pub sidebar_resizing: Option<SidebarResizeState>,
     pub col_resizing: Option<ColumnResizeState>,
@@ -485,6 +487,8 @@ impl FilesWindow {
             active_tab: 0,
             theme,
             sidebar_visible,
+            sidebar_narrow: Self::is_narrow_viewport(window),
+            sidebar_narrow_override: false,
             sidebar_width,
             sidebar_resizing: None,
             col_resizing: None,
@@ -1564,6 +1568,56 @@ impl FilesWindow {
         Self::clamp_sidebar_width(self.sidebar_width, window)
     }
 
+    const SIDEBAR_AUTO_HIDE_WIDTH: f32 = 740.0;
+
+    fn is_narrow_viewport_width(viewport_w: f32, scale: f32) -> bool {
+        viewport_w > 0.0 && viewport_w < Self::SIDEBAR_AUTO_HIDE_WIDTH * scale
+    }
+
+    pub fn is_narrow_viewport(window: &Window) -> bool {
+        let viewport_w = f32::from(window.viewport_size().width);
+        Self::is_narrow_viewport_width(viewport_w, ui_scale(window))
+    }
+
+    fn effective_sidebar_visible_for(
+        pref_visible: bool,
+        narrow: bool,
+        narrow_override: bool,
+    ) -> bool {
+        if narrow {
+            narrow_override
+        } else {
+            pref_visible
+        }
+    }
+
+    pub fn sync_sidebar_responsive_state(&mut self, window: &Window) {
+        let narrow = Self::is_narrow_viewport(window);
+        if narrow != self.sidebar_narrow {
+            self.sidebar_narrow = narrow;
+            self.sidebar_narrow_override = false;
+        }
+    }
+
+    pub fn effective_sidebar_visible(&self, window: &Window) -> bool {
+        Self::effective_sidebar_visible_for(
+            self.sidebar_visible,
+            Self::is_narrow_viewport(window),
+            self.sidebar_narrow_override,
+        )
+    }
+
+    pub fn toggle_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if Self::is_narrow_viewport(window) {
+            self.sidebar_narrow_override = !self.sidebar_narrow_override;
+        } else {
+            self.sidebar_visible = !self.sidebar_visible;
+            cx.global_mut::<AppState>().settings.sidebar_visible = self.sidebar_visible;
+            notify_all_windows_settings(cx);
+        }
+        cx.notify();
+    }
+
     pub fn update_sidebar_resize(
         &mut self,
         pos_x: Pixels,
@@ -2353,6 +2407,8 @@ impl Focusable for FilesWindow {
 
 impl Render for FilesWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_sidebar_responsive_state(window);
+        let sidebar_visible = self.effective_sidebar_visible(window);
         let expected_theme = cx.global::<AppState>().theme_for(window.appearance());
         if expected_theme.is_dark != self.theme.is_dark
             || expected_theme.accent != self.theme.accent
@@ -2415,11 +2471,8 @@ impl Render for FilesWindow {
             .on_action(cx.listener(|this, _: &ToggleSearch, window, cx| {
                 this.toggle_search(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                this.sidebar_visible = !this.sidebar_visible;
-                cx.global_mut::<AppState>().settings.sidebar_visible = this.sidebar_visible;
-                notify_all_windows_settings(cx);
-                cx.notify();
+            .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| {
+                this.toggle_sidebar(window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleMainMenu, window, cx| {
                 let scale = ui_scale(window);
@@ -2604,19 +2657,19 @@ impl Render for FilesWindow {
             content = apply_csd_border_and_radii(content, tiling, corners, theme.border);
         }
 
-        let main_tl = if self.sidebar_visible {
+        let main_tl = if sidebar_visible {
             px(0.0)
         } else {
             corners.top_left
         };
-        let main_bl = if self.sidebar_visible {
+        let main_bl = if sidebar_visible {
             px(0.0)
         } else {
             corners.bottom_left
         };
 
         content = content
-            .when(self.sidebar_visible, |d| {
+            .when(sidebar_visible, |d| {
                 d.child(self.render_sidebar(window, cx))
             })
             .child(
@@ -2753,5 +2806,27 @@ mod tests {
             external_drag_payload_for_files(&dragged).expect("non-empty payload");
         assert_eq!(payload.entries(), &[(tmp.clone(), true), (file, false)]);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn sidebar_auto_hides_below_narrow_viewport_threshold() {
+        assert!(super::FilesWindow::is_narrow_viewport_width(640.0, 1.0));
+        assert!(super::FilesWindow::is_narrow_viewport_width(739.0, 1.0));
+        assert!(!super::FilesWindow::is_narrow_viewport_width(740.0, 1.0));
+        assert!(!super::FilesWindow::is_narrow_viewport_width(960.0, 1.0));
+        assert!(super::FilesWindow::is_narrow_viewport_width(900.0, 1.25));
+
+        assert!(!super::FilesWindow::effective_sidebar_visible_for(
+            true, true, false
+        ));
+        assert!(super::FilesWindow::effective_sidebar_visible_for(
+            true, true, true
+        ));
+        assert!(super::FilesWindow::effective_sidebar_visible_for(
+            true, false, false
+        ));
+        assert!(!super::FilesWindow::effective_sidebar_visible_for(
+            false, false, true
+        ));
     }
 }

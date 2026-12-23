@@ -5,7 +5,7 @@ use gpui::{
     Pixels, ResizeEdge, Styled, Tiling, Window, WindowButton, div, prelude::*, px, rems, svg,
 };
 
-use crate::app_state::{AppState, notify_all_windows_settings, sp, ui_scale};
+use crate::app_state::{AppState, sp, ui_scale};
 use crate::config::{ViewKind, home_dir};
 use crate::fs_model::{PlaceKind, format_size};
 use crate::i18n::tr;
@@ -305,8 +305,9 @@ impl FilesWindow {
             } else {
                 None
             };
+        let sidebar_visible = self.effective_sidebar_visible(window);
         #[cfg(target_os = "macos")]
-        let mac_left_pad = if !self.sidebar_visible && !window.is_fullscreen() {
+        let mac_left_pad = if !sidebar_visible && !window.is_fullscreen() {
             px(78.0)
         } else {
             px(10.0)
@@ -356,7 +357,7 @@ impl FilesWindow {
         };
 
         let corners = client_corner_radii(window);
-        let hdr_tl = if self.sidebar_visible {
+        let hdr_tl = if sidebar_visible {
             px(0.0)
         } else {
             corners.top_left
@@ -412,12 +413,8 @@ impl FilesWindow {
                     .child(
                         icon_btn("btn-sidebar", "icons/sidebar.svg", false, true)
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.sidebar_visible = !this.sidebar_visible;
-                                cx.global_mut::<AppState>().settings.sidebar_visible =
-                                    this.sidebar_visible;
-                                notify_all_windows_settings(cx);
-                                cx.notify();
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_sidebar(window, cx);
                             })),
                     )
                     .child(
@@ -993,7 +990,7 @@ impl FilesWindow {
         _cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let corners = client_corner_radii(window);
-        let sb_bl = if self.sidebar_visible {
+        let sb_bl = if self.effective_sidebar_visible(window) {
             px(0.0)
         } else {
             corners.bottom_left
