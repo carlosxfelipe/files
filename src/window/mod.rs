@@ -11,7 +11,7 @@ pub(crate) use headerbar::{
     render_resize_handles, render_window_control_buttons, sync_linux_client_corners,
 };
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -300,6 +300,8 @@ pub struct FilesWindow {
     pub toast_gen: u64,
     pub last_click: Option<(PathBuf, Instant)>,
     pub pathbar_drag_start: Option<Point<Pixels>>,
+    pub pathbar_track_w: Rc<Cell<Pixels>>,
+    pub pathbar_overflows: bool,
     pub pending_select_path: Option<PathBuf>,
     pub rubber_band: Option<RubberBandState>,
     pub suppress_rubber_band: bool,
@@ -504,6 +506,8 @@ impl FilesWindow {
             toast_gen: 0,
             last_click: None,
             pathbar_drag_start: None,
+            pathbar_track_w: Rc::new(Cell::new(px(0.0))),
+            pathbar_overflows: false,
             pending_select_path: select_path,
             rubber_band: None,
             suppress_rubber_band: false,

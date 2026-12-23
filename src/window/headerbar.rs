@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use gpui::{
     AnimationExt, AnyElement, Context, Corners, CursorStyle, Decorations, Hsla, MouseButton,
-    Pixels, ResizeEdge, Styled, Tiling, Window, WindowButton, div, prelude::*, px, rems, svg,
+    Pixels, ResizeEdge, Styled, Tiling, Window, WindowButton, div, linear_color_stop,
+    linear_gradient, prelude::*, px, rems, svg,
 };
 
 use crate::app_state::{AppState, sp, ui_scale};
@@ -283,6 +284,19 @@ pub(crate) fn render_resize_handles(tiling: Tiling) -> Vec<AnyElement> {
         );
     }
     handles
+}
+
+fn blend_hsla(base: Hsla, overlay: Hsla) -> Hsla {
+    let b = base.to_rgb();
+    let o = overlay.to_rgb();
+    let a = o.a;
+    gpui::Rgba {
+        r: b.r * (1.0 - a) + o.r * a,
+        g: b.g * (1.0 - a) + o.g * a,
+        b: b.b * (1.0 - a) + o.b * a,
+        a: 1.0,
+    }
+    .into()
 }
 
 impl FilesWindow {
@@ -615,39 +629,20 @@ impl FilesWindow {
         };
 
         let pathbar_h = sp(32.0);
+        let pathbar_bg = blend_hsla(theme.headerbar_bg, theme.text.opacity(0.055));
         let seg_count = segments.len();
-        div()
-            .id("pathbar")
-            .flex_1()
-            .min_w_0()
-            .h(pathbar_h)
-            .px_2()
-            .rounded_md()
-            .bg(theme.text.opacity(0.055))
-            .border_1()
-            .border_color(theme.subtle_border)
+        let track_w_cell = self.pathbar_track_w.clone();
+        let track_w_check = self.pathbar_track_w.clone();
+        let prev_overflows = self.pathbar_overflows;
+        let weak_win = cx.weak_entity();
+
+        let track = div()
+            .min_w_full()
+            .flex_shrink_0()
             .flex()
             .items_center()
+            .justify_start()
             .gap_1()
-            .overflow_hidden()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    if event.click_count >= 2 {
-                        this.pathbar_drag_start = None;
-                        this.location_editing = true;
-                        this.sync_location_input_text(cx);
-                        this.location_input.update(cx, |inp, cx| {
-                            inp.select_all(cx);
-                            inp.focus_handle.focus(window, cx);
-                        });
-                        cx.notify();
-                    } else {
-                        this.pathbar_drag_start = Some(event.position);
-                    }
-                }),
-            )
             .children(
                 segments
                     .into_iter()
@@ -661,6 +656,7 @@ impl FilesWindow {
                         let target_ctx = target.clone();
                         let seg_accent = theme.accent;
                         div()
+                            .flex_shrink_0()
                             .flex()
                             .items_center()
                             .gap_1()
@@ -776,6 +772,87 @@ impl FilesWindow {
                                     ),
                             )
                     }),
+            );
+
+        div()
+            .id("pathbar")
+            .flex_1()
+            .min_w_0()
+            .h(pathbar_h)
+            .px_2()
+            .rounded_md()
+            .bg(pathbar_bg)
+            .border_1()
+            .border_color(theme.subtle_border)
+            .flex()
+            .items_center()
+            .overflow_hidden()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    if event.click_count >= 2 {
+                        this.pathbar_drag_start = None;
+                        this.location_editing = true;
+                        this.sync_location_input_text(cx);
+                        this.location_input.update(cx, |inp, cx| {
+                            inp.select_all(cx);
+                            inp.focus_handle.focus(window, cx);
+                        });
+                        cx.notify();
+                    } else {
+                        this.pathbar_drag_start = Some(event.position);
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .on_children_prepainted(move |bounds, _, cx| {
+                        let Some(clip_bounds) = bounds.first() else {
+                            return;
+                        };
+                        let overflows = track_w_check.get() > clip_bounds.size.width + px(1.0);
+                        if overflows != prev_overflows {
+                            let weak = weak_win.clone();
+                            cx.defer(move |cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    if this.pathbar_overflows != overflows {
+                                        this.pathbar_overflows = overflows;
+                                        cx.notify();
+                                    }
+                                });
+                            });
+                        }
+                    })
+                    .child(
+                        div()
+                            .relative()
+                            .size_full()
+                            .overflow_hidden()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .on_children_prepainted(move |bounds, _, _| {
+                                if let Some(track_bounds) = bounds.first() {
+                                    track_w_cell.set(track_bounds.size.width);
+                                }
+                            })
+                            .child(track)
+                            .when(self.pathbar_overflows, |d| {
+                                d.child(
+                                    div().absolute().top_0().bottom_0().left_0().w(sp(28.0)).bg(
+                                        linear_gradient(
+                                            90.0,
+                                            linear_color_stop(pathbar_bg, 0.0),
+                                            linear_color_stop(pathbar_bg.opacity(0.0), 1.0),
+                                        ),
+                                    ),
+                                )
+                            }),
+                    ),
             )
     }
 
