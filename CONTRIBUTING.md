@@ -1,21 +1,28 @@
 # Contributing to Files
 
-Thank you for checking out **Files** and for all the interest and support!
+Thank you for checking out **Files** and for your interest in contributing!
 
-## Pull Requests Are Temporarily Paused
+## Issues Are Preferred Over Pull Requests
 
-This project is still in its early stages and is currently moving very fast using AI-assisted development workflows. Because of that, I don't have the bandwidth right now to properly review, test, and integrate external Pull Requests.
+While **bug-fix** Pull Requests are accepted, **even for bugs the preferred way to contribute is to open a [GitHub Issue](https://github.com/carlosxfelipe/files/issues) first rather than submitting a PR directly.**
 
-**Please do not open Pull Requests for the time being.**  
-If you want to experiment with changes or customize the app for yourself, you are of course welcome to fork the repository under the terms of the [GPL-3.0-or-later](LICENSE) license.
-
-## Issues Are Very Welcome!
-
-Even though PRs are on hold, **feedback and bug reports via [GitHub Issues](https://github.com/carlosxfelipe/files/issues) are greatly appreciated!**
+Discussing bugs, ideas, and design direction in an issue first helps avoid duplicated effort and keeps review bandwidth manageable.
 
 When opening an issue, it helps a lot if you include:
 - **Platform & environment**: macOS (version, Apple Silicon / Intel) or Linux (distro, Wayland / X11).
 - **What happened**: steps to reproduce a bug, expected behavior, and any logs or screenshots if applicable.
-- **Feature ideas**: clear description of the use case (especially if it aligns with GNOME Files / Nautilus or native macOS ergonomics).
+- **Feature ideas**: a clear description of the use case and why it fits Files (especially if it aligns with GNOME Files / Nautilus or native macOS ergonomics).
 
-Thank you for understanding and helping shape the project!
+## Pull Request Guidelines
+
+If you decide to open a Pull Request, please keep these rules in mind:
+
+- **Bug fixes only — no new features**: Pull Requests must **never** be used to introduce new features or bypass the project roadmap. When opened, PRs should focus strictly on fixing bugs; feature requests and new ideas belong in a [GitHub Issue](https://github.com/carlosxfelipe/files/issues).
+- **Keep PRs small and humanly reviewable**: keep each PR focused on a single, well-scoped bug fix with a clear diff that a human maintainer can comfortably read and verify.
+- **Do not open multiple PRs in a row**: please avoid submitting a batch of Pull Requests one after another. Wait for feedback or resolution on an open PR before opening another.
+- **Discuss first when unsure**: if a fix touches behavior or architecture significantly, open an issue to align on the approach before writing code.
+- **Verify locally**: run `cargo fmt --check`, `cargo check`, and `cargo test` before submitting, and state clearly which platforms you actually tested on (e.g. macOS, Linux Wayland/X11).
+
+If you want to experiment freely with larger changes or customizations for your own workflow, you are always welcome to fork the repository under the terms of the [GPL-3.0-or-later](LICENSE) license.
+
+Thank you for understanding and helping improve Files!

@@ -1,4 +1,3 @@
-use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -184,17 +183,10 @@ pub fn resolve_linux_raster_icon(_entry: &FileEntry) -> Option<PathBuf> {
     None
 }
 
-#[cfg(target_os = "macos")]
-pub fn resolve_linux_generic_icon(_is_dir: bool) -> Option<PathBuf> {
-    None
-}
-
-#[cfg(target_os = "macos")]
-pub fn invalidate_linux_icon_theme_cache() {}
-
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
+    use std::collections::{HashMap, HashSet, VecDeque};
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
     use std::sync::{Arc, LazyLock, OnceLock};

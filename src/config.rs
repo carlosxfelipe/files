@@ -591,7 +591,9 @@ pub struct StandardDirs {
     pub music: Option<PathBuf>,
     pub pictures: Option<PathBuf>,
     pub videos: Option<PathBuf>,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub public: Option<PathBuf>,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub templates: Option<PathBuf>,
 }
 
